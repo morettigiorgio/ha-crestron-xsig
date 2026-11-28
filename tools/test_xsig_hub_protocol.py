@@ -38,8 +38,8 @@ class _Probe:
             self.values[cbtype] = value
 
 
-async def _connected_pair():
-    hub = CrestronXsigHub("test")
+async def _connected_pair(allowed_peer_ip="127.0.0.1"):
+    hub = CrestronXsigHub("test", allowed_peer_ip)
     probe = _Probe()
     hub.register_callback(probe)
     await hub.listen(0)
@@ -49,6 +49,26 @@ async def _connected_pair():
     await asyncio.sleep(0.1)
     await reader.readexactly(1)  # swallow the hub's initial \xfd
     return hub, probe, reader, writer
+
+
+async def test_connection_from_unconfigured_ip_is_rejected():
+    hub = CrestronXsigHub("test", "127.0.0.2")
+    probe = _Probe()
+    hub.register_callback(probe)
+    await hub.listen(0)
+    port = hub._server.sockets[0].getsockname()[1]
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    try:
+        try:
+            await asyncio.wait_for(reader.readexactly(1), 1)
+            raise AssertionError("Rejected peer unexpectedly received XSIG data")
+        except asyncio.IncompleteReadError:
+            pass
+        assert not hub.is_available()
+        assert probe.available_events == []
+    finally:
+        writer.close()
+        await hub.stop()
 
 
 async def test_serial_non_utf8_keeps_connection_open():
@@ -215,6 +235,7 @@ async def test_fc_clears_cached_values_and_then_allows_full_sync():
 
 async def _run_all():
     tests = [
+        test_connection_from_unconfigured_ip_is_rejected,
         test_serial_non_utf8_keeps_connection_open,
         test_set_serial_lengths,
         test_out_of_range_joins_rejected,

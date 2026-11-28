@@ -10,8 +10,9 @@ Kept intentionally independent of hass so it is easy to unit test.
 """
 
 import asyncio
-import struct
+import ipaddress
 import logging
+import struct
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,8 +30,9 @@ SERIAL_MAX_BYTES = 252
 class CrestronXsigHub:
     """Handles the raw XSIG TCP connection and join state."""
 
-    def __init__(self, unique_id: str):
+    def __init__(self, unique_id: str, allowed_peer_ip: str):
         self.unique_id = unique_id
+        self._allowed_peer_ip = ipaddress.IPv4Address(allowed_peer_ip)
         self._digital: dict[int, bool] = {}
         self._analog: dict[int, int] = {}
         self._serial: dict[int, str] = {}
@@ -124,9 +126,31 @@ class CrestronXsigHub:
     # Connection handling
     # ------------------------------------------------------------------
     async def _handle_connection(self, reader, writer):
-        self._writer = writer
         peer = writer.get_extra_info("peername")
-        _LOGGER.info("Crestron processor connected from %s", peer)
+        peer_ip = peer[0] if peer else None
+        try:
+            is_allowed_peer = (
+                peer_ip is not None
+                and ipaddress.IPv4Address(peer_ip) == self._allowed_peer_ip
+            )
+        except ipaddress.AddressValueError:
+            is_allowed_peer = False
+
+        if not is_allowed_peer:
+            _LOGGER.warning(
+                "Rejected XSIG connection from %s; configured processor IP is %s",
+                peer,
+                self._allowed_peer_ip,
+            )
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:  # noqa: BLE001
+                pass
+            return
+
+        self._writer = writer
+        _LOGGER.info("Configured Crestron processor connected from %s", peer)
 
         # The XSIG "update all" dump sent on connect only carries digital
         # joins that are HIGH — low ones are simply omitted (analog and

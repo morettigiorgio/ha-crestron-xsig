@@ -345,6 +345,17 @@ def collect() -> list:
     return schemas
 
 
+def test_processor_ip_validation() -> None:
+    """Require a usable unicast IPv4 processor address."""
+    assert config_flow._validate_processor_ip("192.0.2.10") == "192.0.2.10"
+    for invalid_ip in ("0.0.0.0", "224.0.0.1", "not-an-ip", "::1"):
+        try:
+            config_flow._validate_processor_ip(invalid_ip)
+        except probatio.Invalid:
+            continue
+        raise AssertionError(f"Invalid processor IP was accepted: {invalid_ip}")
+
+
 def test_entity_categories() -> None:
     """Check legacy default, enum mapping, add/edit persistence, and reset."""
     def make_entity(item=None):
@@ -852,6 +863,12 @@ def main() -> int:
         except Exception as err:  # noqa: BLE001
             failures += 1
             print(f"FAIL   {label}: {type(err).__name__}: {err}")
+    try:
+        test_processor_ip_validation()
+        print("ok     processor IPv4 validation")
+    except Exception as err:  # noqa: BLE001
+        failures += 1
+        print(f"FAIL   processor IP checks: {type(err).__name__}: {err}")
     try:
         test_entity_categories()
         print("ok     entity category defaults, add/edit, and reset")

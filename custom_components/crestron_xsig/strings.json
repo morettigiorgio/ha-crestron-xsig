@@ -3,11 +3,23 @@
     "step": {
       "user": {
         "title": "Connect to Crestron processor",
-        "description": "Home Assistant will open a TCP server on this port. Configure your Crestron program to connect to Home Assistant's IP address on this port using the XSIG symbol.",
+        "description": "Home Assistant listens on this port and accepts XSIG connections only from the configured Crestron IPv4 source address. This is the processor's address, not Home Assistant's. Configure Crestron to connect to Home Assistant's own IP address on this port.",
         "data": {
+          "processor_ip": "Crestron processor IPv4 address",
+          "port": "Port"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Crestron processor",
+        "description": "Set the Crestron processor's IPv4 source address and this listener's port. This is not Home Assistant's destination IP. Existing entries must be reconfigured with the processor address before they can connect.",
+        "data": {
+          "processor_ip": "Crestron processor IPv4 address",
           "port": "Port"
         }
       }
+    },
+    "error": {
+      "invalid_ip": "Enter a valid unicast IPv4 address other than 0.0.0.0."
     },
     "abort": {
       "already_configured": "This port is already configured."

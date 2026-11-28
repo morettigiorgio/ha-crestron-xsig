@@ -5,13 +5,16 @@ separate evidence. Passing a local check does not prove end-to-end behavior.
 
 ## Current evidence
 
-- **Focused local checks:** `python tools/test_xsig_hub_protocol.py` runs six
-  asyncio protocol tests without Home Assistant. `python tools/check_flows.py`
-  checks form-schema serialization and selected entity-category, RGB, climate
+- **Focused local checks:** `python tools/test_xsig_hub_protocol.py` runs seven
+  asyncio protocol tests without Home Assistant, including rejection of a peer
+  whose source IP differs from the configured processor. The
+  `python tools/check_flows.py` command checks form-schema serialization,
+  processor-IP validation, and selected entity-category, RGB, climate
   unit-selector, and media-player mute-mode behavior using Home Assistant
   stubs. Both commands pass locally; the flow check includes Add/Edit
-  persistence and validation for these selectors. They are targeted checks, not
-  a comprehensive integration suite.
+  persistence and validation for
+  these selectors. They are targeted checks, not a comprehensive integration
+  suite.
 - **Automation/Marketplace catalog:** `.github/workflows/ci.yaml` runs Ruff,
   the local protocol/config-flow checks, hassfest and the HACS catalog
   validation action on push and pull request. Home Assistant 2026.11 replaced
@@ -23,7 +26,13 @@ separate evidence. Passing a local check does not prove end-to-end behavior.
   link and operation on the production system. A local installation also
   succeeded; an existing unloaded entry required a restart before it listened.
   Marketplace updates remain unverified. The local checks do not validate
-  behavior in a running Home Assistant.
+  behavior in a running Home Assistant. On Windows Docker Desktop, a test-only
+  host TCP proxy filtered the actual Crestron source IP before forwarding to
+  the container; the local logs confirmed the proxy path and HA connection.
+  Because Docker Desktop rewrites the socket peer address, this does not prove
+  direct source-IP matching inside HA. A direct-network check on
+  the Debian production host or a bridged HA OS test remains necessary for
+  this security change.
 - **Hardware:** Home Assistant Container (Core 2026.10.4, Frontend 20260930.5)
   with a Crestron DIN-AP3 running firmware 1.8001.5761.28479. On 2026-11-10,
   the maintainer reported successful tests of digital, analog and serial joins,

@@ -2,8 +2,8 @@
 
 Two flows are implemented:
 
-* ConfigFlow: one-time setup of the TCP connection (port the Crestron
-  processor connects to).
+* ConfigFlow: one-time setup of the Crestron processor's IPv4 address and
+  the TCP port it connects to.
 * OptionsFlow: add or remove entities (switches, lights, covers, sensors,
   binary sensors, climates, media players) entirely from the UI. Every
   change reloads the config entry automatically (see ``__init__.py``'s
@@ -13,6 +13,7 @@ Two flows are implemented:
 from __future__ import annotations
 
 import copy
+import ipaddress
 import logging
 import uuid
 from typing import Any
@@ -83,6 +84,7 @@ from .const import (
     CONF_OPTIMISTIC,
     CONF_POS_JOIN,
     CONF_PORT,
+    CONF_PROCESSOR_IP,
     CONF_POSITION_SCALE,
     POSITION_SCALE_16BIT,
     POSITION_SCALE_PERCENT,
@@ -176,6 +178,29 @@ _ADD_STEP_OPTION_KEYS = {
     "add_expose": OPT_EXPOSES,
     "add_action": OPT_ACTIONS,
 }
+
+
+def _validate_processor_ip(value: str) -> str:
+    """Validate and canonicalize the configured Crestron IPv4 address."""
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ipaddress.AddressValueError as err:
+        raise vol.Invalid("Enter a valid IPv4 address") from err
+    if address.is_unspecified or address.is_multicast:
+        raise vol.Invalid("Enter a unicast IPv4 address other than 0.0.0.0")
+    return str(address)
+
+
+def _processor_ip_field(default: str | None = None):
+    """Build the required processor IP field used by both config flows."""
+    marker = (
+        vol.Required(CONF_PROCESSOR_IP, default=default)
+        if default is not None
+        else vol.Required(CONF_PROCESSOR_IP)
+    )
+    # Keep the schema composed of Home Assistant-serializable validators;
+    # custom validators here break config-flow form serialization.
+    return marker, cv.string
 
 
 def _help_url(option_key: str) -> str:
@@ -1071,37 +1096,64 @@ def _edit_schema(key: str, item: dict, device_field: dict | None = None) -> vol.
 class CrestronXsigConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle the initial connection setup."""
 
-    VERSION = 2
+    VERSION = 3
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            await self.async_set_unique_id(f"{DOMAIN}_{user_input[CONF_PORT]}")
-            self._abort_if_unique_id_configured()
-            return self.async_create_entry(
-                title=f"Crestron ({user_input[CONF_PORT]})", data=user_input
-            )
+            try:
+                user_input[CONF_PROCESSOR_IP] = _validate_processor_ip(
+                    user_input[CONF_PROCESSOR_IP]
+                )
+            except vol.Invalid:
+                errors["base"] = "invalid_ip"
+            else:
+                await self.async_set_unique_id(f"{DOMAIN}_{user_input[CONF_PORT]}")
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=f"Crestron ({user_input[CONF_PORT]})", data=user_input
+                )
 
-        schema = vol.Schema({vol.Required(CONF_PORT, default=49200): cv.port})
+        ip_field = _processor_ip_field()
+        schema = vol.Schema(
+            {
+                ip_field[0]: ip_field[1],
+                vol.Required(CONF_PORT, default=49200): cv.port,
+            }
+        )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
     async def async_step_reconfigure(self, user_input=None):
-        """Change the listener port without replacing the config entry."""
+        """Change the configured processor IP address and listener port."""
         entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_update_reload_and_abort(
-                entry, data_updates={CONF_PORT: user_input[CONF_PORT]}
-            )
+            try:
+                processor_ip = _validate_processor_ip(user_input[CONF_PROCESSOR_IP])
+            except vol.Invalid:
+                errors["base"] = "invalid_ip"
+            else:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={
+                        CONF_PROCESSOR_IP: processor_ip,
+                        CONF_PORT: user_input[CONF_PORT],
+                    },
+                )
 
+        ip_field = _processor_ip_field(entry.data.get(CONF_PROCESSOR_IP))
         schema = vol.Schema(
             {
+                ip_field[0]: ip_field[1],
                 vol.Required(
                     CONF_PORT, default=entry.data.get(CONF_PORT, 49200)
-                ): cv.port
+                ): cv.port,
             }
         )
-        return self.async_show_form(step_id="reconfigure", data_schema=schema)
+        return self.async_show_form(
+            step_id="reconfigure", data_schema=schema, errors=errors
+        )
 
     @staticmethod
     @callback
