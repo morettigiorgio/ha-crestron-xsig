@@ -17,10 +17,13 @@ separate evidence. Passing a local check does not prove end-to-end behavior.
   validation action on push and pull request. Home Assistant 2026.11 replaced
   the HACS custom integration with the built-in Marketplace; the Marketplace
   continues to use the HACS catalog, `hacs.json`, and validator. Ruff and the
-  two local checks pass here; hassfest/catalog-action results await the
-  workflow's first run on GitHub. Marketplace installation/update itself has
-  not yet been smoke-tested. The local checks do not validate behavior in a
-  running Home Assistant.
+  two local checks passed, as did hassfest and the catalog action on the
+  Marketplace layout and its merge to main. On Home Assistant Container
+  2026.11.3, the maintainer confirmed installation from a custom repository
+  link and operation on the production system. A local installation also
+  succeeded; an existing unloaded entry required a restart before it listened.
+  Marketplace updates remain unverified. The local checks do not validate
+  behavior in a running Home Assistant.
 - **Hardware:** Home Assistant Container (Core 2026.10.4, Frontend 20260930.5)
   with a Crestron DIN-AP3 running firmware 1.8001.5761.28479. On 2026-11-10,
   the maintainer reported successful tests of digital, analog and serial joins,

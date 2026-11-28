@@ -5,7 +5,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and semantic versioning. Versions below `1.0.0` may include breaking changes;
 these will be called out explicitly.
 
-## [0.5.0-beta.1] — 2026-11-10
+## [0.5.0] — Unreleased
 
 ### Added
 
@@ -31,10 +31,10 @@ these will be called out explicitly.
 
 ### Known limitations
 
-- Marketplace installation/update has not yet been smoke-tested. The
-  Marketplace is built into Home Assistant 2026.11 and newer, replacing the
-  HACS custom integration. Use the README repository link until this project is
-  in the public catalog; older Home Assistant releases can use HACS.
+- Installation from a custom repository link has been tested; Marketplace
+  updates have not yet been verified. Use the README repository link until
+  this project is in the public catalog; older Home Assistant releases can use
+  HACS.
 
 ## [0.4.0] — First public release
 
