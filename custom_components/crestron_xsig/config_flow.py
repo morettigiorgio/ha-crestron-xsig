@@ -83,6 +83,9 @@ from .const import (
     CONF_OPTIMISTIC,
     CONF_POS_JOIN,
     CONF_PORT,
+    CONF_POSITION_SCALE,
+    POSITION_SCALE_16BIT,
+    POSITION_SCALE_PERCENT,
     CONF_POSITION_COMMANDS,
     CONF_PRESETS,
     CONF_REG_TEMP_JOIN,
@@ -159,6 +162,20 @@ _HELP_DOCS = {
     OPT_ACTIONS: "action",
 }
 _HELP_BASE_URL = "https://github.com/morettigiorgio/ha-crestron-xsig/blob/main/docs/help"
+_ADD_STEP_OPTION_KEYS = {
+    "add_switch": OPT_SWITCHES,
+    "add_light": OPT_LIGHTS,
+    "add_cover": OPT_COVERS,
+    "add_sensor": OPT_SENSORS,
+    "add_binary_sensor": OPT_BINARY_SENSORS,
+    "add_climate": OPT_CLIMATES,
+    "add_media_player": OPT_MEDIA_PLAYERS,
+    "add_text": OPT_TEXTS,
+    "add_number": OPT_NUMBERS,
+    "add_button": OPT_BUTTONS,
+    "add_expose": OPT_EXPOSES,
+    "add_action": OPT_ACTIONS,
+}
 
 
 def _help_url(option_key: str) -> str:
@@ -307,6 +324,117 @@ _TYPE_LABELS = {
     OPT_EXPOSES: "Expose (HA -> Crestron)",
     OPT_ACTIONS: "Action (Crestron -> HA)",
 }
+
+_ANALOG_JOIN_FIELDS = {
+    CONF_BRIGHTNESS_JOIN,
+    CONF_RED_JOIN,
+    CONF_GREEN_JOIN,
+    CONF_BLUE_JOIN,
+    CONF_POS_JOIN,
+    CONF_VALUE_JOIN,
+    CONF_HEAT_SP_JOIN,
+    CONF_COOL_SP_JOIN,
+    CONF_REG_TEMP_JOIN,
+    CONF_HUMIDITY_JOIN,
+    CONF_TARGET_HUMIDITY_JOIN,
+    CONF_VOLUME_JOIN,
+    CONF_SOURCE_NUM_JOIN,
+}
+
+
+def _overview_join(join: str) -> tuple[str, int]:
+    """Sort a typed join naturally, with invalid legacy values at the end."""
+    if len(join) > 1 and join[0] in "das" and join[1:].isdigit():
+        return join[0], int(join[1:])
+    return "z", 0
+
+
+def _build_overview(options: dict) -> str:
+    """Build a readable inventory of configured joins and bridge rules."""
+    entity_lines: list[tuple[str, str]] = []
+    expose_lines: list[tuple[str, str]] = []
+    action_lines: list[tuple[str, str]] = []
+    entity_count = sum(len(options.get(key, [])) for key in ALL_ENTITY_OPTION_KEYS)
+    expose_items = options.get(OPT_EXPOSES, [])
+    action_items = options.get(OPT_ACTIONS, [])
+
+    for key in ALL_ENTITY_OPTION_KEYS:
+        for item in options.get(key, []):
+            if not isinstance(item, dict):
+                continue
+            name = item.get(CONF_NAME, "Unnamed")
+            for field, value in item.items():
+                if not field.endswith("_join") or value in (None, ""):
+                    continue
+                join_type = (
+                    "s" if field == CONF_SERIAL_JOIN
+                    else "a" if field in _ANALOG_JOIN_FIELDS
+                    else "d"
+                )
+                join = str(value)
+                if not join.startswith(("d", "a", "s")):
+                    join = f"{join_type}{join}"
+                detail = field.removesuffix("_join").replace("_", " ")
+                line = f"- `{join}` — {_TYPE_LABELS[key]}: {name} ({detail})"
+                entity_lines.append((join, line))
+            # Climate presets are stored as a name -> digital join mapping.
+            for preset, number in (item.get(CONF_PRESETS) or {}).items():
+                join = str(number)
+                if not join.startswith(("d", "a", "s")):
+                    join = f"d{join}"
+                entity_lines.append(
+                    (join, f"- `{join}` — Climate: {name} (preset: {preset})")
+                )
+
+    for item in expose_items:
+        if not isinstance(item, dict):
+            continue
+        join = str(item.get(CONF_JOIN, "?"))
+        source = item.get(CONF_VALUE_TEMPLATE)
+        if source:
+            source_text = f"template: `{source}`"
+        else:
+            source_text = str(item.get(CONF_ENTITY_ID, "unknown entity"))
+            if item.get(CONF_ATTRIBUTE):
+                source_text += f" · attribute `{item[CONF_ATTRIBUTE]}`"
+        expose_lines.append(
+            (join, f"- `{join}` — {item.get(CONF_NAME, 'Unnamed')} ← {source_text}")
+        )
+
+    for item in action_items:
+        if not isinstance(item, dict):
+            continue
+        join = str(item.get(CONF_JOIN, "?"))
+        sequence = item.get(CONF_SCRIPT, [])
+        if isinstance(sequence, dict):
+            step_count = 1
+        else:
+            step_count = len(sequence) if isinstance(sequence, list) else 0
+        trigger = item.get(CONF_TRIGGER_ON, TRIGGER_ON_PRESS)
+        action_lines.append(
+            (
+                join,
+                f"- `{join}` — {item.get(CONF_NAME, 'Unnamed')} "
+                f"(trigger: {trigger}; {step_count} script step(s))",
+            )
+        )
+
+    def section(title: str, lines: list[tuple[str, str]]) -> str:
+        if not lines:
+            return f"### {title}\n_None configured._"
+        lines.sort(key=lambda row: (*_overview_join(row[0]), row[1].lower()))
+        return f"### {title}\n" + "\n".join(line for _, line in lines)
+
+    return "\n\n".join(
+        [
+            f"**Totals:** {entity_count} configured entity/entities · "
+            f"{len(expose_items)} expose(s) · {len(action_items)} action(s) · "
+            f"{len(options.get(OPT_DEVICES, []))} custom device(s)",
+            section("Entities and joins", entity_lines),
+            section("HA → Crestron (exposes)", expose_lines),
+            section("Crestron → HA (actions)", action_lines),
+        ]
+    )
 
 
 def _expose_fields(item: dict | None = None) -> dict:
@@ -536,6 +664,9 @@ def _validate_entity_form(key: str, data: dict) -> str | None:
     if key == OPT_CLIMATES and not _is_blank(data.get(CONF_TEMP_UNIT)):
         if data[CONF_TEMP_UNIT] not in (TEMP_UNIT_HA, "C", "F"):
             return "invalid_temp_unit"
+    if key == OPT_COVERS and not _is_blank(data.get(CONF_POSITION_SCALE)):
+        if data[CONF_POSITION_SCALE] not in (POSITION_SCALE_16BIT, POSITION_SCALE_PERCENT):
+            return "invalid_position_scale"
     if key == OPT_MEDIA_PLAYERS and not _is_blank(data.get(CONF_MUTE_MODE)):
         if data[CONF_MUTE_MODE] not in (
             MUTE_MODE_TOGGLE_PULSE,
@@ -698,6 +829,20 @@ def _cover_schema(item: dict | None = None, device_field: dict | None = None) ->
                 {"select": {"options": ["shade", "blind", "curtain", "generic"]}}
             ),
             opt(CONF_POS_JOIN): cv.positive_int,
+            vol.Optional(
+                CONF_POSITION_SCALE,
+                default=item.get(CONF_POSITION_SCALE, POSITION_SCALE_16BIT),
+            ): selector(
+                {
+                    "select": {
+                        "options": [
+                            {"value": POSITION_SCALE_16BIT, "label": "16-bit (0–65535)"},
+                            {"value": POSITION_SCALE_PERCENT, "label": "Percent (0–100)"},
+                        ],
+                        "mode": "dropdown",
+                    }
+                }
+            ),
             opt(CONF_OPEN_JOIN): cv.positive_int,
             opt(CONF_CLOSE_JOIN): cv.positive_int,
             opt(CONF_STOP_JOIN): cv.positive_int,
@@ -1037,6 +1182,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_menu(
             step_id="init",
             menu_options=[
+                "overview",
                 "add_switch",
                 "add_light",
                 "add_cover",
@@ -1067,11 +1213,30 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
     ) -> config_entries.FlowResult:
         """Re-show a form with the submitted values and a translatable error
         (error key resolved from options.error in strings.json)."""
-        return self.async_show_form(
-            step_id=step_id,
+        return self._show_add_form(
+            step_id,
+            _edit_schema(key, user_input, self._dev_field(user_input)),
             errors={"base": error},
-            data_schema=_edit_schema(key, user_input, self._dev_field(user_input)),
         )
+
+    def _show_add_form(
+        self,
+        step_id: str,
+        data_schema: vol.Schema,
+        *,
+        errors: dict[str, str] | None = None,
+    ) -> config_entries.FlowResult:
+        """Show an Add form with its type-specific external help URL."""
+        kwargs = {
+            "step_id": step_id,
+            "data_schema": data_schema,
+            "description_placeholders": {
+                "help_url": _help_url(_ADD_STEP_OPTION_KEYS[step_id])
+            },
+        }
+        if errors is not None:
+            kwargs["errors"] = errors
+        return self.async_show_form(**kwargs)
 
     def _dev_field(self, item: dict | None = None) -> dict:
         """Shared device and category fields for entity add/edit forms."""
@@ -1108,6 +1273,16 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
             ),
         }
 
+    async def async_step_overview(self, user_input=None):
+        """Show a read-only inventory of configured entities and joins."""
+        return self.async_show_form(
+            step_id="overview",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "summary": _build_overview(self._entry.options)
+            },
+        )
+
     # ------------------------------------------------------------------
     # Add: Switch
     # ------------------------------------------------------------------
@@ -1131,7 +1306,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(CONF_STATE_SYNC, default=False): cv.boolean,
             }
         )
-        return self.async_show_form(step_id="add_switch", data_schema=schema)
+        return self._show_add_form("add_switch", schema)
 
     # ------------------------------------------------------------------
     # Add: Expose (HA -> Crestron bridge rule, legacy "to_joins")
@@ -1140,14 +1315,14 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             error = _validate_expose(user_input)
             if error:
-                return self.async_show_form(
-                    step_id="add_expose",
+                return self._show_add_form(
+                    "add_expose",
+                    vol.Schema(_expose_fields(user_input)),
                     errors={"base": error},
-                    data_schema=vol.Schema(_expose_fields(user_input)),
                 )
             return self._save(OPT_EXPOSES, user_input)
-        return self.async_show_form(
-            step_id="add_expose", data_schema=vol.Schema(_expose_fields())
+        return self._show_add_form(
+            "add_expose", vol.Schema(_expose_fields())
         )
 
     # ------------------------------------------------------------------
@@ -1157,14 +1332,14 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             error = join_error_key(user_input.get("join", ""))
             if error:
-                return self.async_show_form(
-                    step_id="add_action",
+                return self._show_add_form(
+                    "add_action",
+                    vol.Schema(_action_fields(user_input)),
                     errors={"base": error},
-                    data_schema=vol.Schema(_action_fields(user_input)),
                 )
             return self._save(OPT_ACTIONS, user_input)
-        return self.async_show_form(
-            step_id="add_action", data_schema=vol.Schema(_action_fields())
+        return self._show_add_form(
+            "add_action", vol.Schema(_action_fields())
         )
 
     # ------------------------------------------------------------------
@@ -1187,7 +1362,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                         {
                             vol.Required(
                                 "yaml_text", default=user_input.get("yaml_text", "")
-                            ): cv.string,
+                            ): selector({"text": {"multiline": True}}),
                             vol.Required(
                                 "overwrite", default=self._import_overwrite
                             ): cv.boolean,
@@ -1212,7 +1387,9 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
             step_id="import_legacy",
             data_schema=vol.Schema(
                 {
-                    vol.Required("yaml_text"): cv.string,
+                    vol.Required("yaml_text"): selector(
+                        {"text": {"multiline": True}}
+                    ),
                     vol.Required("overwrite", default=False): cv.boolean,
                 }
             ),
@@ -1284,7 +1461,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(CONF_OPTIMISTIC, default=False): cv.boolean,
             }
         )
-        return self.async_show_form(step_id="add_light", data_schema=schema)
+        return self._show_add_form("add_light", schema)
 
     # ------------------------------------------------------------------
     # Add: Cover (single form: only the name is required, all joins
@@ -1296,9 +1473,9 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
             if error:
                 return self._show_form_error("add_cover", OPT_COVERS, user_input, error)
             return self._save(OPT_COVERS, user_input)
-        return self.async_show_form(
-            step_id="add_cover",
-            data_schema=_cover_schema(device_field=self._dev_field()),
+        return self._show_add_form(
+            "add_cover",
+            _cover_schema(device_field=self._dev_field()),
         )
 
     # ------------------------------------------------------------------
@@ -1324,7 +1501,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(CONF_DIVISOR, default=1): cv.positive_int,
             }
         )
-        return self.async_show_form(step_id="add_sensor", data_schema=schema)
+        return self._show_add_form("add_sensor", schema)
 
     # ------------------------------------------------------------------
     # Add: Binary sensor
@@ -1347,7 +1524,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 ),
             }
         )
-        return self.async_show_form(step_id="add_binary_sensor", data_schema=schema)
+        return self._show_add_form("add_binary_sensor", schema)
 
     # ------------------------------------------------------------------
     # Add: Climate
@@ -1363,9 +1540,9 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 user_input.pop("presets_text", "")
             )
             return self._save(OPT_CLIMATES, user_input)
-        return self.async_show_form(
-            step_id="add_climate",
-            data_schema=_climate_schema(device_field=self._dev_field()),
+        return self._show_add_form(
+            "add_climate",
+            _climate_schema(device_field=self._dev_field()),
         )
 
     # ------------------------------------------------------------------
@@ -1415,7 +1592,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 vol.Required("sources_text", description={"suggested_value": "1:TV,2:Radio"}): cv.string,
             }
         )
-        return self.async_show_form(step_id="add_media_player", data_schema=schema)
+        return self._show_add_form("add_media_player", schema)
 
     # ------------------------------------------------------------------
     # Add: Text (serial output)
@@ -1434,7 +1611,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(CONF_OPTIMISTIC, default=True): cv.boolean,
             }
         )
-        return self.async_show_form(step_id="add_text", data_schema=schema)
+        return self._show_add_form("add_text", schema)
 
     # ------------------------------------------------------------------
     # Add: Number (analog output)
@@ -1459,7 +1636,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(CONF_OPTIMISTIC, default=True): cv.boolean,
             }
         )
-        return self.async_show_form(step_id="add_number", data_schema=schema)
+        return self._show_add_form("add_number", schema)
 
     # ------------------------------------------------------------------
     # Add: Button (digital pulse output)
@@ -1479,7 +1656,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(CONF_BUTTON_JOIN): cv.positive_int,
             }
         )
-        return self.async_show_form(step_id="add_button", data_schema=schema)
+        return self._show_add_form("add_button", schema)
 
     # ------------------------------------------------------------------
     # Devices (group entities under named devices)

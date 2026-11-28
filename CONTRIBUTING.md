@@ -22,9 +22,10 @@ posting them.
 
 ## Development setup
 
-The integration has no Python runtime requirements outside Home Assistant.
-For local development, use Python 3.12 or newer and install the development
-tools:
+The Home Assistant integration package is in
+`custom_components/crestron_xsig/`. It has no Python runtime requirements
+outside Home Assistant. For local development, use Python 3.12 or newer and
+install the development tools:
 
 ```bash
 python -m pip install -r requirements-dev.txt
@@ -38,10 +39,13 @@ python tools/check_flows.py
 python tools/test_xsig_hub_protocol.py
 ```
 
-The GitHub Actions workflow also runs Home Assistant `hassfest` and HACS
-validation. The standalone checks are focused checks, not a substitute for a
-Home Assistant/Crestron integration test. If changing a user-facing behavior,
-record the Home Assistant and processor versions and the exact test performed.
+The GitHub Actions workflow also runs Home Assistant `hassfest` and the HACS
+catalog validator used by the built-in Home Assistant Marketplace. Marketplace
+(replacing the HACS custom integration from Home Assistant 2026.11) still uses
+`hacs.json` and the HACS validation action for catalog checks. The standalone
+checks are focused checks, not a substitute for a Home Assistant/Crestron
+integration test. If changing a user-facing behavior, record the Home Assistant
+and processor versions and the exact test performed.
 
 ## Pull requests
 

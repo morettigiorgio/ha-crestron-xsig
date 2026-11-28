@@ -12,8 +12,8 @@ The XSIG (Intersystem Communication) symbol in your SIMPL program has:
 
 | XSIG symbol side | Data direction | In this project |
 |---|---|---|
-| **IN** signals (into the symbol, from your logic) | processor → HA | state feedback / sensor values |
-| **OUT** signals (out of the symbol, into your logic) | HA → processor | commands |
+| **IN** signals (into the symbol, from your logic) | processor → HA | Crestron state feedback / sensor values |
+| **OUT** signals (out of the symbol, into your logic) | HA → processor | commands or HA feedback |
 
 In the forms we label each field as:
 * **(XSIG in → HA)** — wire your program's signal INTO the symbol;
@@ -32,9 +32,9 @@ analog/serial and another one for digitals**, or account for the offset
 in the entity configuration.
 
 Tip (from georgesak's docs): set the XSIG symbol option to 2 ("always
-propagate values") so repeated identical values still reach HA.
+propagate values") so repeated identical values still reach HA (even if this leads to more traffic).
 
-## Reconnect and full-state sync
+## Reconnect and full-state sync (in case you do not want to use the 2d option for Xsig, but rather the 1d one)
 
 A full-state sync uses `0xFD`. In the tested Crestron setup, the processor
 retransmits joins with non-zero values but omits joins whose current value is
@@ -107,15 +107,17 @@ writes. Existing lights with no RGB joins remain brightness-only.
 | Field | Direction | Note |
 |---|---|---|
 | open_join / close_join / stop_join | XSIG out ← HA | momentary pulses |
-| pos_join (analog) | XSIG in+out | `in` = position feedback (0=closed, 65535=open), `out` = position command |
+| pos_join (analog) | XSIG in+out | `in` = position feedback, `out` = position command. Select 16-bit (0=closed, 65535=open; default) or percent (0=closed, 100=open) in the cover options; HA always exposes 0–100%. |
 | is_opening / is_closing | XSIG in → HA | moving feedback |
 | is_closed | XSIG in → HA | fully-closed feedback |
 | is_opened | XSIG in → HA | fully-open feedback (HA has no "is_opened" state: this confirms "open" and fills in when is_closed is missing) |
 
 Command behavior: **open** pulses `open_join` (if configured) and
-writes 65535 to `pos_join` **only** when the *position commands* option
-is on — or when there is no pulse join to command with. Same for
-**close** (0). **Set position** always writes `pos_join`.
+writes the configured full-open value to `pos_join` **only** when the
+*position commands* option is on — or when there is no pulse join to command
+with (65535 in 16-bit mode, 100 in percent mode). Same for **close** (0).
+**Set position** always writes `pos_join`, scaled according to the selected
+range.
 
 ### Media player
 | Field | Direction | Note |
@@ -125,7 +127,7 @@ is on — or when there is no pulse join to command with. Same for
 | volume_join (analog) | XSIG in+out | 0-65535 |
 | source_number_join (analog) | XSIG in+out | 0 = off, 1..n = source |
 
-### Climate (thermostat) — the confusing one, in detail
+### Climate (thermostat)
 Only **name** and **current temperature** are required. Everything
 else adapts to the thermostat you actually have.
 
@@ -145,7 +147,7 @@ else adapts to the thermostat you actually have.
 | fa | XSIG in -> HA | fan actually running |
 | humidity_join (analog) | XSIG in -> HA | current humidity (raw = percent x humidity_divisor) |
 | target_humidity_join (analog) | XSIG in+out | target humidity (same scaling) |
-| presets_text | (config) | one digital join per preset, `Name:join` pairs (e.g. `Home:21,Away:22`) — HA sets one high at a time |
+| presets_text | XSIG out <- HA | one digital join per preset (Xsig digital pulse out), `Name:join` pairs (e.g. `Home:21,Away:22`) — HA sets one high at a time |
 
 The `hvac_action` shown by HA (heating / cooling / fan / idle) is
 derived only from h1/h2/c1/c2/fa. If your program drives a valve, wire

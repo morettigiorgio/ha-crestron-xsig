@@ -6,33 +6,36 @@ processor connects as a client. The integration supports digital,
 analog and serial joins, entity configuration from the Home Assistant
 UI, and bridges between existing Home Assistant entities and Crestron.
 
+Minimum supported Home Assistant Core version: **2026.10.0**.
+
 ## Installation and setup
 
-1. Install the repository contents directly into
-   `<config>/custom_components/crestron_xsig/`. For example, clone this
-   repository into that exact directory, or copy the repository-root files
-   there from the downloaded archive. `manifest.json` must be directly inside
-   `custom_components/crestron_xsig/`.
-2. Restart Home Assistant.
-3. Open **Settings → Devices & Services → Add Integration**, search for
+### Home Assistant 2026.11 and newer: Marketplace
+
+[![Open Crestron XSIG in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=morettigiorgio&repository=ha-crestron-xsig&category=integration)
+
+Open **Settings → Marketplace** and add this GitHub repository if it is not
+yet available in the catalog. Install **Crestron XSIG**, then continue with
+**Add Integration** below. The Marketplace installation link has not yet been
+smoke-tested on a clean Home Assistant instance.
+
+### Older Home Assistant versions
+
+Before Home Assistant 2026.11, install the repository through HACS as a custom
+repository with category **Integration**. Alternatively, for a manual install,
+copy `custom_components/crestron_xsig/` from this repository into
+`<config>/custom_components/crestron_xsig/`; `manifest.json` must be directly
+inside that directory. Restart Home Assistant after a manual install.
+
+### Set up the integration
+
+1. Open **Settings → Devices & Services → Add Integration**, search for
    **Crestron XSIG**, and choose the TCP port Home Assistant will listen
    on.
-4. Configure the Crestron TCP/IP client to connect to Home Assistant's
+2. Configure the Crestron TCP/IP client to connect to Home Assistant's
    IP address and that port. Ensure the network and firewall allow the
    connection. Connect the client to an XSIG (Intersystem Communication)
    symbol and wire the signals to the appropriate joins.
-
-### HACS installation
-
-After this GitHub repository is public, add it in HACS as a custom
-repository with category **Integration**, then install **Crestron XSIG**.
-The repository uses HACS `content_in_root` layout; see `hacs.json`.
-The installation flow has not yet been smoke-tested. Alternatively, follow the
-manual installation steps above.
-
-See [docs/WIRING.md](docs/WIRING.md) for join directions, signal
-scaling and XSIG-specific wiring notes, or [docs/help/README.md](docs/help/README.md)
-for the Add/Edit guides and screenshots.
 
 ## Configuration and features
 
@@ -45,14 +48,18 @@ processor device, custom child devices, or other Home Assistant devices.
 
 The Configure menu also supports:
 
+- **Overview of configured joins:** inspect a sorted inventory of configured entities, joins, exposes and actions. For a downloadable JSON snapshot, use **Download diagnostics** in the integration entry menu; review the file before sharing because it contains configured templates and scripts.
 - **Expose (Home Assistant → Crestron):** send an existing entity's
   state or a template result to a typed XSIG join (`dN`, `aN` or `sN`).
 - **Action (Crestron → Home Assistant):** run a Home Assistant action
   sequence when a configured join is received; the action can use
   `{{ value }}`.
-- **Import legacy YAML (in development):** maps `to_joins` and
-  `from_joins` from an older `crestron.yaml` to exposes and actions. The
-  import test has not yet been run; treat this path as unverified.
+- **Import legacy YAML:** imports `to_joins` and `from_joins` from an older
+  `crestron.yaml` as exposes and actions. The import flow has been tested
+  successfully. Paste the complete file contents into the multiline field,
+  preserving line breaks and indentation (open the file in a text editor and
+  copy it); direct file upload is not supported. Crestron synchronization
+  should still be verified separately on your system.
 
 Changes made in the Configure menu reload the integration automatically.
 The listener port can be changed through the integration's reconfigure
@@ -113,5 +120,15 @@ privately; do not post processor credentials or personal configuration data.
 ## License and attribution
 
 This project is licensed under the Apache License 2.0; see [LICENSE](LICENSE).
-It builds on work by Nick Pope and Georges Khalil. See
-[docs/TRANSPARENCY.md](docs/TRANSPARENCY.md) for upstream attribution.
+It continues the work of Nick Pope and Georges Khalil, whose contributions are
+gratefully acknowledged. See [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md) for
+upstream attribution and project history.
+
+This repository is maintained by Giorgio Moretti and has been developed with
+substantial assistance from an AI coding assistant. Giorgio reviews and is
+responsible for the changes published here.
+
+## Support
+If you like my work and want to support me, you can buy me a coffee!
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/K3K21T8I02)
