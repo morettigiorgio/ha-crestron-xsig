@@ -6,6 +6,14 @@ processor connects as a client. The integration supports digital,
 analog and serial joins, entity configuration from the Home Assistant
 UI, and bridges between existing Home Assistant entities and Crestron.
 
+## At a glance
+
+This SIMPL example shows the Crestron TCP/IP client connecting to Home
+Assistant and an XSIG symbol carrying temperature, dimmer and switch signals
+in both directions:
+
+![Crestron SIMPL example showing the TCP/IP client and XSIG signals connected to Home Assistant](docs/images/homepage%20example.png)
+
 Minimum supported Home Assistant Core version: **2026.10.0**.
 
 ## Installation and setup

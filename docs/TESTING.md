@@ -26,13 +26,15 @@ separate evidence. Passing a local check does not prove end-to-end behavior.
   link and operation on the production system. A local installation also
   succeeded; an existing unloaded entry required a restart before it listened.
   Marketplace updates remain unverified. The local checks do not validate
-  behavior in a running Home Assistant. On Windows Docker Desktop, a test-only
-  host TCP proxy filtered the actual Crestron source IP before forwarding to
-  the container; the local logs confirmed the proxy path and HA connection.
-  Because Docker Desktop rewrites the socket peer address, this does not prove
-  direct source-IP matching inside HA. A direct-network check on
-  the Debian production host or a bridged HA OS test remains necessary for
-  this security change.
+  behavior in a running Home Assistant. On 2026-11-28, the maintainer reported
+  testing `0.5.1-beta.1` on the definitive Home Assistant installation, with an
+  overall positive result. This is maintainer-reported and not independently
+  observed; individual scenarios were not itemized, so rejection of a
+  deliberately unauthorized peer is not claimed as a separately verified
+  case. Earlier Windows Docker Desktop testing used a test-only host TCP proxy
+  that filtered the Crestron source IP before forwarding to the container;
+  because Docker Desktop rewrites the socket peer address, that setup did not
+  prove direct source-IP matching inside HA.
 - **Hardware:** Home Assistant Container (Core 2026.10.4, Frontend 20260930.5)
   with a Crestron DIN-AP3 running firmware 1.8001.5761.28479. On 2026-11-10,
   the maintainer reported successful tests of digital, analog and serial joins,

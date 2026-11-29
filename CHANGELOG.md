@@ -5,10 +5,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and semantic versioning. Versions below `1.0.0` may include breaking changes;
 these will be called out explicitly.
 
-## [0.5.1-beta.1] — 2026-11-28
+## [0.5.1] — 2026-11-28
 
 ### Security
 
+- Promote the tested `0.5.1-beta.1` changes to the stable `0.5.1` release.
 - Restrict each XSIG TCP listener to its configured Crestron processor IPv4
   source address before processing XSIG traffic, preventing other network peers
   from receiving exposed states, triggering configured actions, or injecting
