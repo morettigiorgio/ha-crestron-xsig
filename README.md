@@ -6,6 +6,14 @@ processor connects as a client. The integration supports digital,
 analog and serial joins, entity configuration from the Home Assistant
 UI, and bridges between existing Home Assistant entities and Crestron.
 
+## At a glance
+
+This SIMPL example shows the Crestron TCP/IP client connecting to Home
+Assistant and an XSIG symbol carrying temperature, dimmer and switch signals
+in both directions:
+
+![Crestron SIMPL example showing the TCP/IP client and XSIG signals connected to Home Assistant](docs/images/homepage%20example.png)
+
 Minimum supported Home Assistant Core version: **2026.10.0**.
 
 ## Installation and setup
@@ -30,12 +38,27 @@ inside that directory. Restart Home Assistant after a manual install.
 ### Set up the integration
 
 1. Open **Settings → Devices & Services → Add Integration**, search for
-   **Crestron XSIG**, and choose the TCP port Home Assistant will listen
-   on.
-2. Configure the Crestron TCP/IP client to connect to Home Assistant's
-   IP address and that port. Ensure the network and firewall allow the
-   connection. Connect the client to an XSIG (Intersystem Communication)
-   symbol and wire the signals to the appropriate joins.
+   **Crestron XSIG**, and enter the processor's IPv4 address and the TCP port
+   Home Assistant will listen on.
+2. Configure the Crestron TCP/IP client to connect to Home Assistant's own
+   IP address on that port. Connect the client to an XSIG (Intersystem
+   Communication) symbol and wire the signals to the appropriate joins.
+
+The **processor IPv4 address** is the source address the Crestron uses when it
+connects to Home Assistant; it is not Home Assistant's destination address.
+The listener binds to all Home Assistant interfaces internally, so do not
+enter `0.0.0.0` as the processor address. Home Assistant accepts XSIG traffic
+only from the configured processor IP and closes connections from other peers
+before processing any data. This prevents other network devices from receiving
+exposed states, triggering configured actions, or injecting join events.
+
+Each processor needs its own integration entry, processor IP address, and
+unique listener port. Existing entries created before this restriction must be
+opened with **Reconfigure** and given the processor's IPv4 address before they
+can connect. If Docker, NAT, or another TCP proxy rewrites the source address,
+Home Assistant may see the gateway/proxy IP instead of the Crestron IP; use a
+network path that preserves the processor's source address rather than allowing
+a shared gateway address.
 
 ## Configuration and features
 
@@ -62,8 +85,8 @@ The Configure menu also supports:
   should still be verified separately on your system.
 
 Changes made in the Configure menu reload the integration automatically.
-The listener port can be changed through the integration's reconfigure
-flow.
+The allowed processor IP address and listener port can be changed through the
+integration's reconfigure flow.
 
 Each Add/Edit form links to a type-specific guide with every available option,
 join direction, wiring advice, and Home Assistant/SIMPL examples. Start at

@@ -5,7 +5,28 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and semantic versioning. Versions below `1.0.0` may include breaking changes;
 these will be called out explicitly.
 
-## [0.5.0] — Unreleased
+## [0.5.1] — 2026-11-28
+
+### Security
+
+- Promote the tested `0.5.1-beta.1` changes to the stable `0.5.1` release.
+- Restrict each XSIG TCP listener to its configured Crestron processor IPv4
+  source address before processing XSIG traffic, preventing other network peers
+  from receiving exposed states, triggering configured actions, or injecting
+  join events.
+
+### Changed
+
+- Require a unicast processor IPv4 address during setup and reconfiguration;
+  reject unspecified and multicast addresses. Existing entries must be
+  reconfigured with the processor address before they can connect.
+- Document how the processor source IP differs from Home Assistant's
+  destination address, how to configure multiple processors, and how NAT or
+  proxies that rewrite source addresses affect the connection.
+- Add regression coverage for rejected peer IPs and processor address
+  validation.
+
+## [0.5.0] — 2026-11-28
 
 ### Added
 

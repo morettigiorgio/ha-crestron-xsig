@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import logging
 from functools import partial
 
@@ -10,7 +11,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 
 from .const import (
@@ -21,6 +22,7 @@ from .const import (
     CONF_MODEL,
     CONF_NAME,
     CONF_PORT,
+    CONF_PROCESSOR_IP,
     CONF_SUGGESTED_AREA,
     CONF_VALUE,
     custom_device_identifier,
@@ -79,7 +81,7 @@ SET_SERIAL_SCHEMA = vol.Schema(
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Migrate legacy option records to include stable entity IDs."""
-    target_version = 2
+    target_version = 3
     if entry.version > target_version:
         _LOGGER.error(
             "Cannot migrate Crestron XSIG entry %s from newer version %s",
@@ -104,6 +106,23 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Crestron XSIG from a config entry."""
+    processor_ip = entry.data.get(CONF_PROCESSOR_IP)
+    if not processor_ip:
+        raise ConfigEntryError(
+            "A processor IP address is required. Reconfigure this Crestron XSIG entry."
+        )
+    try:
+        processor_address = ipaddress.IPv4Address(processor_ip)
+    except (ipaddress.AddressValueError, TypeError) as err:
+        raise ConfigEntryError(
+            "A valid processor IPv4 address is required. Reconfigure this entry."
+        ) from err
+    if processor_address.is_unspecified or processor_address.is_multicast:
+        raise ConfigEntryError(
+            "A unicast processor IPv4 address is required. Reconfigure this entry."
+        )
+    processor_ip = str(processor_address)
+
     hass.data.setdefault(DOMAIN, {})
 
     # Also repair options edited after the version migration. Persist before
@@ -118,7 +137,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         hass.config_entries.async_update_entry(entry, options=options)
 
-    hub = CrestronXsigHub(unique_id=entry.entry_id)
+    hub = CrestronXsigHub(unique_id=entry.entry_id, allowed_peer_ip=processor_ip)
     expose_manager = ExposeManager(hass, hub, entry.options.get(OPT_EXPOSES, []))
     action_manager = ActionManager(hass, hub, entry.options.get(OPT_ACTIONS, []))
     hass.data[DOMAIN][entry.entry_id] = {
