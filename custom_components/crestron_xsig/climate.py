@@ -11,6 +11,7 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.components.climate.const import FAN_AUTO, FAN_ON
+from homeassistant.const import UnitOfTemperature
 
 from .const import (
     CONF_C1_JOIN,
@@ -41,6 +42,9 @@ from .const import (
 from .entity import CrestronEntity, build_device_info
 
 _LOGGER = logging.getLogger(__name__)
+_HAS_NATIVE_CLIMATE_TEMPERATURE_API = hasattr(
+    ClimateEntity, "native_current_temperature"
+)
 
 
 def _safe_divisor(value, fallback: float, field: str, item: dict) -> float:
@@ -97,10 +101,19 @@ class CrestronThermostat(CrestronEntity, ClimateEntity):
     def __init__(self, hub, entry_id, item: dict, unit: str, device_info=None):
         unique_id = f"{entry_id}_climate_{item[CONF_ID]}"
         super().__init__(hub, entry_id, unique_id, item[CONF_NAME], device_info, item)
-        self._attr_temperature_unit = unit
+        self._ha_temp_unit = self._normalize_temp_unit(unit, "C")
         self._processor_temp_unit = self._normalize_temp_unit(
-            item.get(CONF_TEMP_UNIT, unit), unit
+            item.get(CONF_TEMP_UNIT, unit), self._ha_temp_unit
         )
+        if _HAS_NATIVE_CLIMATE_TEMPERATURE_API:
+            self._attr_native_temperature_unit = (
+                UnitOfTemperature.CELSIUS
+                if self._processor_temp_unit == "C"
+                else UnitOfTemperature.FAHRENHEIT
+            )
+        else:
+            # Home Assistant 2026.10 uses the legacy unit/property API.
+            self._attr_temperature_unit = unit
 
         self._heat_sp_join = item.get(CONF_HEAT_SP_JOIN)
         self._cool_sp_join = item.get(CONF_COOL_SP_JOIN)
@@ -143,11 +156,32 @@ class CrestronThermostat(CrestronEntity, ClimateEntity):
         self._attr_preset_modes = list(self._preset_joins) or None
 
         if item.get(CONF_MIN_TEMP) is not None:
-            self._attr_min_temp = float(item[CONF_MIN_TEMP])
+            value = float(item[CONF_MIN_TEMP])
+            self._attr_min_temp = (
+                self._convert_temperature(
+                    value, self._ha_temp_unit, self._processor_temp_unit
+                )
+                if _HAS_NATIVE_CLIMATE_TEMPERATURE_API
+                else value
+            )
         if item.get(CONF_MAX_TEMP) is not None:
-            self._attr_max_temp = float(item[CONF_MAX_TEMP])
+            value = float(item[CONF_MAX_TEMP])
+            self._attr_max_temp = (
+                self._convert_temperature(
+                    value, self._ha_temp_unit, self._processor_temp_unit
+                )
+                if _HAS_NATIVE_CLIMATE_TEMPERATURE_API
+                else value
+            )
         if item.get(CONF_TEMP_STEP) is not None:
-            self._attr_target_temperature_step = float(item[CONF_TEMP_STEP])
+            value = float(item[CONF_TEMP_STEP])
+            self._attr_target_temperature_step = (
+                self._convert_temperature_step(
+                    value, self._ha_temp_unit, self._processor_temp_unit
+                )
+                if _HAS_NATIVE_CLIMATE_TEMPERATURE_API
+                else value
+            )
 
         features = ClimateEntityFeature(0)
         if self._heat_sp_join and self._cool_sp_join:
@@ -188,16 +222,78 @@ class CrestronThermostat(CrestronEntity, ClimateEntity):
             return value * 9 / 5 + 32
         return (value - 32) * 5 / 9
 
+    @staticmethod
+    def _convert_temperature_step(value, source_unit, target_unit):
+        """Convert a temperature difference without applying an offset."""
+        if source_unit == target_unit:
+            return value
+        return value * (9 / 5 if source_unit == "C" else 5 / 9)
+
     def _temperature_from_hub(self, join):
-        raw_temperature = self._hub.get_analog(join) / self._temp_divisor
-        ha_unit = self._normalize_temp_unit(self._attr_temperature_unit, "C")
+        """Read a temperature in the processor's native unit."""
+        return self._hub.get_analog(join) / self._temp_divisor
+
+    def _temperature_in_entity_unit(self, value):
+        """Adapt processor temperatures to the API unit on older HA releases."""
+        if value is None or _HAS_NATIVE_CLIMATE_TEMPERATURE_API:
+            return value
         return self._convert_temperature(
-            raw_temperature, self._processor_temp_unit, ha_unit
+            value, self._processor_temp_unit, self._ha_temp_unit
         )
 
-    @property
-    def current_temperature(self):
-        return self._temperature_from_hub(self._reg_temp_join)
+    def _single_target_temperature(self):
+        join = self._heat_sp_join or self._cool_sp_join
+        if join is None or (self._heat_sp_join and self._cool_sp_join):
+            return None
+        return self._temperature_from_hub(join)
+
+    def _target_temperature_high(self):
+        if self._cool_sp_join is None:
+            return None
+        return self._temperature_from_hub(self._cool_sp_join)
+
+    def _target_temperature_low(self):
+        if self._heat_sp_join is None:
+            return None
+        return self._temperature_from_hub(self._heat_sp_join)
+
+    if _HAS_NATIVE_CLIMATE_TEMPERATURE_API:
+
+        @property
+        def native_current_temperature(self):
+            return self._temperature_from_hub(self._reg_temp_join)
+
+        @property
+        def native_target_temperature(self):
+            return self._single_target_temperature()
+
+        @property
+        def native_target_temperature_high(self):
+            return self._target_temperature_high()
+
+        @property
+        def native_target_temperature_low(self):
+            return self._target_temperature_low()
+
+    else:
+
+        @property
+        def current_temperature(self):
+            return self._temperature_in_entity_unit(
+                self._temperature_from_hub(self._reg_temp_join)
+            )
+
+        @property
+        def target_temperature(self):
+            return self._temperature_in_entity_unit(self._single_target_temperature())
+
+        @property
+        def target_temperature_high(self):
+            return self._temperature_in_entity_unit(self._target_temperature_high())
+
+        @property
+        def target_temperature_low(self):
+            return self._temperature_in_entity_unit(self._target_temperature_low())
 
     @property
     def current_humidity(self):
@@ -210,25 +306,6 @@ class CrestronThermostat(CrestronEntity, ClimateEntity):
         if self._target_humidity_join is None:
             return None
         return self._hub.get_analog(self._target_humidity_join) / self._humidity_divisor
-
-    @property
-    def target_temperature(self):
-        join = self._heat_sp_join or self._cool_sp_join
-        if join is None or (self._heat_sp_join and self._cool_sp_join):
-            return None
-        return self._temperature_from_hub(join)
-
-    @property
-    def target_temperature_high(self):
-        if self._cool_sp_join is None:
-            return None
-        return self._temperature_from_hub(self._cool_sp_join)
-
-    @property
-    def target_temperature_low(self):
-        if self._heat_sp_join is None:
-            return None
-        return self._temperature_from_hub(self._heat_sp_join)
 
     @property
     def hvac_mode(self):
@@ -315,11 +392,13 @@ class CrestronThermostat(CrestronEntity, ClimateEntity):
         self._set_digital(target_join, True)
 
     def _set_temperature_join(self, join, temperature) -> bool:
-        ha_unit = self._normalize_temp_unit(self._attr_temperature_unit, "C")
-        processor_temperature = self._convert_temperature(
-            temperature, ha_unit, self._processor_temp_unit
-        )
-        raw_value = round(processor_temperature * self._temp_divisor)
+        # Core converts commands to the native unit on modern releases; keep
+        # the legacy 2026.10 entity API working with its HA system-unit values.
+        if not _HAS_NATIVE_CLIMATE_TEMPERATURE_API:
+            temperature = self._convert_temperature(
+                temperature, self._ha_temp_unit, self._processor_temp_unit
+            )
+        raw_value = round(temperature * self._temp_divisor)
         if not self._hub.set_analog(join, raw_value):
             return False
         self._hub.update_analog(join, raw_value)

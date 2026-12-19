@@ -13,10 +13,10 @@ A climate entity requires only a **Name** and the current-temperature feedback j
 | Heat setpoint | Optional | Analog **in+out** join for heat target. On its own this creates a single setpoint; paired with Cool setpoint it is the low end of a heat/cool range. |
 | Cool setpoint | Optional | Analog **in+out** join for cool target. With Heat setpoint, HA presents a range; alone, it is a single target. |
 | Temperature divisor | Optional; default 10 | Encoding scale: raw value = degrees × divisor. At 10, `215` means 21.5°. It must be greater than zero. |
-| Processor temperature unit | Optional; default Home Assistant unit | Tell the integration what units SIMPL uses: Home Assistant unit, Celsius, or Fahrenheit. Values are converted between the processor and HA units. Choose the program’s actual unit. |
+| Processor temperature unit | Optional; default Home Assistant unit | Tell the integration what units SIMPL uses: Home Assistant unit, Celsius, or Fahrenheit. Choose the program’s actual unit. Climate readings and setpoint commands are converted between the processor unit and Home Assistant’s system unit. |
 | Humidity divisor | Optional; default 1 | Raw humidity = percent × divisor. Used for both current and target humidity; must be greater than zero. |
-| Minimum / Maximum setpoint temperature | Optional | Setpoint limits presented to Home Assistant, in HA’s temperature unit. |
-| Setpoint step | Optional | HA setpoint increment, e.g. `0.5` or `1`. |
+| Minimum / Maximum setpoint temperature | Optional | Enter limits in Home Assistant’s current temperature unit; the integration converts them to the processor unit. |
+| Setpoint step | Optional | HA setpoint increment, e.g. `0.5` or `1`, entered in Home Assistant’s current temperature scale and converted to the processor scale. |
 | Mode joins: Heat, Cool, Auto, Off, Fan only, Dry | Optional | Digital **in+out** joins. Each configured mode appears in HA; commands select one and clear the other configured mode joins. |
 | Fan On / Fan Auto | Optional | Digital **in+out** joins. Configuring either join exposes fan controls in HA; On and Auto commands are sent only when their corresponding joins are configured. |
 | H1 / H2 / C1 / C2 / FA | Optional | Digital feedback **XSIG in → HA**: heat stage 1/2, cool stage 1/2, fan active. These are read-only and report HVAC action, not operating mode. |
@@ -30,7 +30,7 @@ A climate entity requires only a **Name** and the current-temperature feedback j
 - A simple thermostat needs current temperature plus at least one setpoint join if HA should change the target. One setpoint is single-target; two setpoints produce a low/high range.
 - Mode and fan joins are command/state bits (**in+out**); wire them as maintained levels. Stage/valve joins are feedback bits only and help HA show Heating, Cooling, Fan or Idle.
 - Do not use the stage feedback joins as mode-command joins. For the actual active heating/cooling valve, return its state to H1/C1 (and additional stages to H2/C2).
-- Values are integer analogs. Choose the divisor so the desired temperature is representable by an integer. Unit conversion affects temperature values; humidity is scaled separately.
+- Values are integer analogs. Choose the divisor so the desired temperature is representable by an integer. Home Assistant handles conversion between its system unit and the processor unit for climate states and commands; do not convert these values a second time in templates. Humidity is scaled separately.
 - Preset names and joins must be separated by commas; each pair is `name:join`.
 
 ![Thermostat basic fields in the HA form](../images/help/climate/ui-form-01.png)

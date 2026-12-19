@@ -4,18 +4,23 @@ These guides explain every **Add** and **Edit** form in the integration options.
 
 ## Processor IP and connection security
 
-During setup, enter the Crestron processor's IPv4 source address and a TCP
-listener port. The IP field is the address Home Assistant sees as the TCP
-client; it is **not** Home Assistant's address. Configure the Crestron client
-to connect to Home Assistant's IP address on the selected port. `0.0.0.0` is
+During setup, optionally enter a friendly name for the processor, then enter
+its IPv4 source address and a TCP listener port. The name is used to identify
+this hub in Home Assistant and in its join overview. You can add or change it
+later with **Reconfigure**. The IP field is the address Home Assistant sees as
+the TCP client; it is **not** Home Assistant's address. Configure the Crestron
+client to connect to Home Assistant's IP address on the selected port. `0.0.0.0` is
 not a processor address and must not be entered in this field.
 
 Each config entry accepts connections only from its configured processor IP.
 Other peers are closed before XSIG data is processed, so they cannot replace
 the processor connection, trigger configured actions, or send join events.
-Use a separate entry and a unique listener port for each processor. After
-upgrading an existing entry, open **Reconfigure** and set the processor IP
-before expecting it to connect.
+Use a separate entry and a unique listener port for each processor. The
+listener binds to all Home Assistant interfaces, so even two different
+processor IP addresses cannot share the same port. Give each one a distinct
+name if you have multiple hubs. After upgrading an existing
+entry, open **Reconfigure** and set the processor IP before expecting it to
+connect.
 
 The source address must be preserved through the network path. If Docker, NAT,
 or a TCP proxy rewrites it, Home Assistant will compare the rewritten peer

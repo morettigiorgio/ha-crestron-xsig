@@ -5,6 +5,43 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and semantic versioning. Versions below `1.0.0` may include breaking changes;
 these will be called out explicitly.
 
+## [Unreleased]
+
+### Security
+
+- Restrict `crestron_xsig.reload_connection` to administrators because it
+  briefly disconnects and reloads one or all configured processor connections.
+
+### Added
+
+- Duplicate configured entities with a new ID and a ` copy` name suffix while
+  retaining their joins and other settings.
+
+### Fixed
+
+- Treat zero sentinels as empty for optional joins and non-zero-only numeric
+  settings, so clearing them no longer fails range validation or saves a zero
+  join.
+
+### Changed
+
+- Replace the deprecated config-entry update listener with Home Assistant's
+  `OptionsFlowWithReload` for automatic options reloads.
+- Label the join-overview button **OK** and return to the options menu when it
+  is pressed.
+- Clarify that each processor needs a distinct listener port, even when its
+  IP address differs from another processor.
+
+- Use Home Assistant's native climate temperature properties when supported,
+  while retaining compatibility with Core 2026.10; convert displayed values,
+  setpoints, limits and step between processor and HA units.
+- Identify each processor by an optional friendly name and connection endpoint;
+  clarify that the join overview lists only the selected config entry.
+- Document climate temperature conversion and the administrator-only reload
+  service in the user guides and inline service help.
+- Document using Home Assistant Core's administrator-only **Reload config entry**
+  action to retry an existing unloaded entry without restarting Core.
+
 ## [0.5.1] — 2026-11-28
 
 ### Security

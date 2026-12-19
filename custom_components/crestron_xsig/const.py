@@ -17,6 +17,7 @@ DATA_ACTIONS = "actions"
 # Config entry data (connection)
 CONF_PORT = "port"
 CONF_PROCESSOR_IP = "processor_ip"
+CONF_PROCESSOR_NAME = "processor_name"
 
 # Options top-level keys -- each holds a list of entity definitions
 OPT_SWITCHES = "switches"

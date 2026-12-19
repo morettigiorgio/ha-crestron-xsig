@@ -94,11 +94,15 @@ set_serial:
 
 reload_connection:
   name: Reload connection
-  description: Reloads one processor connection, or all processors when no target is selected.
+  description: >-
+    Administrator-only. Briefly reloads one processor connection, or all
+    processors if no target is selected; the Crestron must reconnect afterward.
   fields:
     entry_id:
       name: Processor
-      description: Which Crestron processor to reload. Leave empty to reload all configured processors.
+      description: >-
+        Which Crestron processor to reload. Leave empty to reload all configured
+        processors. Administrators only.
       required: false
       selector:
         config_entry:

@@ -4,10 +4,9 @@ Two flows are implemented:
 
 * ConfigFlow: one-time setup of the Crestron processor's IPv4 address and
   the TCP port it connects to.
-* OptionsFlow: add or remove entities (switches, lights, covers, sensors,
-  binary sensors, climates, media players) entirely from the UI. Every
-  change reloads the config entry automatically (see ``__init__.py``'s
-  update listener), no YAML and no restart required.
+* OptionsFlow: add or remove entities and rules entirely from the UI.
+  ``OptionsFlowWithReload`` reloads the config entry after changes; no YAML or
+  Home Assistant restart is required.
 """
 
 from __future__ import annotations
@@ -85,6 +84,7 @@ from .const import (
     CONF_POS_JOIN,
     CONF_PORT,
     CONF_PROCESSOR_IP,
+    CONF_PROCESSOR_NAME,
     CONF_POSITION_SCALE,
     POSITION_SCALE_16BIT,
     POSITION_SCALE_PERCENT,
@@ -189,6 +189,20 @@ def _validate_processor_ip(value: str) -> str:
     if address.is_unspecified or address.is_multicast:
         raise vol.Invalid("Enter a unicast IPv4 address other than 0.0.0.0")
     return str(address)
+
+
+def _processor_entry_title(name: str, port: int) -> str:
+    """Build the Home Assistant config-entry title for one processor."""
+    label = name.strip() or "Crestron"
+    return f"{label} ({port})"
+
+
+def _processor_name_for_entry(entry) -> str:
+    """Return the editable label, leaving legacy default titles blank."""
+    if (name := entry.data.get(CONF_PROCESSOR_NAME)) is not None:
+        return str(name)
+    legacy_title = _processor_entry_title("", entry.data.get(CONF_PORT, 49200))
+    return "" if entry.title == legacy_title else entry.title or ""
 
 
 def _processor_ip_field(default: str | None = None):
@@ -555,6 +569,12 @@ _JOIN_LIMITS = {
     **dict.fromkeys(_SERIAL_JOIN_FIELDS, MAX_SERIAL_JOIN),
 }
 
+_OPTIONAL_ZERO_NUMERIC_FIELDS = {
+    OPT_SENSORS: {CONF_DIVISOR},
+    OPT_CLIMATES: {CONF_TEMP_DIVISOR, CONF_HUMIDITY_DIVISOR, CONF_TEMP_STEP},
+    OPT_NUMBERS: {CONF_MAX_VALUE, CONF_STEP},
+}
+
 
 def _is_blank(value) -> bool:
     """True for the empty values an untouched/optional form field sends."""
@@ -668,6 +688,7 @@ def _validate_entity_form(key: str, data: dict) -> str | None:
     Runs at submit time for every add/edit form, so the user always sees
     what is wrong instead of an invalid value reaching entry.options.
     """
+    _normalize_optional_zero_values(key, data)
     for field, maximum in _JOIN_LIMITS.items():
         if not _is_blank(data.get(field)):
             error = _join_field_error(data[field], maximum)
@@ -1093,6 +1114,38 @@ def _edit_schema(key: str, item: dict, device_field: dict | None = None) -> vol.
     return vol.Schema(fields)
 
 
+def _optional_join_fields(key: str) -> set[str]:
+    """Find optional numeric joins from the form schema, not a parallel list."""
+    return {
+        marker.schema
+        for marker in _edit_schema(key, {}).schema
+        if isinstance(marker, vol.Optional) and marker.schema in _JOIN_LIMITS
+    }
+
+
+def _is_numeric_zero(value) -> bool:
+    """Whether a numeric form field contains its blank-value zero sentinel."""
+    if isinstance(value, bool):
+        return False
+    try:
+        return float(value) == 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _normalize_optional_zero_values(key: str, data: dict) -> None:
+    """Treat zero as empty only where the optional value cannot be zero.
+
+    Optional XSIG join numbers start at 1. Zero is therefore the frontend's
+    blank sentinel, not a valid join. The listed optional scaling/range values
+    also reject zero; omitting them restores their platform defaults.
+    """
+    fields = _optional_join_fields(key) | _OPTIONAL_ZERO_NUMERIC_FIELDS.get(key, set())
+    for field in fields:
+        if _is_numeric_zero(data.get(field)):
+            data[field] = None
+
+
 class CrestronXsigConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle the initial connection setup."""
 
@@ -1109,15 +1162,20 @@ class CrestronXsigConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except vol.Invalid:
                 errors["base"] = "invalid_ip"
             else:
+                processor_name = user_input.pop(CONF_PROCESSOR_NAME, "").strip()
+                if processor_name:
+                    user_input[CONF_PROCESSOR_NAME] = processor_name
                 await self.async_set_unique_id(f"{DOMAIN}_{user_input[CONF_PORT]}")
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
-                    title=f"Crestron ({user_input[CONF_PORT]})", data=user_input
+                    title=_processor_entry_title(processor_name, user_input[CONF_PORT]),
+                    data=user_input,
                 )
 
         ip_field = _processor_ip_field()
         schema = vol.Schema(
             {
+                vol.Optional(CONF_PROCESSOR_NAME, default=""): cv.string,
                 ip_field[0]: ip_field[1],
                 vol.Required(CONF_PORT, default=49200): cv.port,
             }
@@ -1134,17 +1192,31 @@ class CrestronXsigConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except vol.Invalid:
                 errors["base"] = "invalid_ip"
             else:
+                processor_name = user_input.get(CONF_PROCESSOR_NAME, "").strip()
+                data = {
+                    **entry.data,
+                    CONF_PROCESSOR_IP: processor_ip,
+                    CONF_PORT: user_input[CONF_PORT],
+                }
+                if processor_name:
+                    data[CONF_PROCESSOR_NAME] = processor_name
+                else:
+                    data.pop(CONF_PROCESSOR_NAME, None)
                 return self.async_update_reload_and_abort(
                     entry,
-                    data_updates={
-                        CONF_PROCESSOR_IP: processor_ip,
-                        CONF_PORT: user_input[CONF_PORT],
-                    },
+                    title=_processor_entry_title(
+                        processor_name, user_input[CONF_PORT]
+                    ),
+                    data=data,
                 )
 
         ip_field = _processor_ip_field(entry.data.get(CONF_PROCESSOR_IP))
         schema = vol.Schema(
             {
+                vol.Optional(
+                    CONF_PROCESSOR_NAME,
+                    default=_processor_name_for_entry(entry),
+                ): cv.string,
                 ip_field[0]: ip_field[1],
                 vol.Required(
                     CONF_PORT, default=entry.data.get(CONF_PORT, 49200)
@@ -1162,7 +1234,7 @@ class CrestronXsigConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return CrestronXsigOptionsFlow()
 
 
-class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
+class CrestronXsigOptionsFlow(config_entries.OptionsFlowWithReload):
     """Add / remove entities backed by this Crestron processor."""
 
     def __init__(self, config_entry: config_entries.ConfigEntry | None = None):
@@ -1249,12 +1321,20 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 "add_action",
                 "import_legacy",
                 "edit_entity",
+                "duplicate_entity",
                 "remove_entity",
                 "manage_devices",
             ],
         )
 
     def _save(self, key: str, entry: dict) -> config_entries.FlowResult:
+        _normalize_optional_zero_values(key, entry)
+        optional_fields = _optional_join_fields(key) | _OPTIONAL_ZERO_NUMERIC_FIELDS.get(
+            key, set()
+        )
+        for field in optional_fields:
+            if _is_blank(entry.get(field)):
+                entry.pop(field, None)
         entry[CONF_ID] = uuid.uuid4().hex
         if entry.get(CONF_ENTITY_CATEGORY) == ENTITY_CATEGORY_NONE:
             entry.pop(CONF_ENTITY_CATEGORY, None)
@@ -1326,12 +1406,18 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
         }
 
     async def async_step_overview(self, user_input=None):
-        """Show a read-only inventory of configured entities and joins."""
+        """Show this processor's identity and its configured joins."""
+        if user_input is not None:
+            return await self.async_step_init()
+        entry = self._entry
         return self.async_show_form(
             step_id="overview",
             data_schema=vol.Schema({}),
             description_placeholders={
-                "summary": _build_overview(self._entry.options)
+                "processor_name": entry.title or "Crestron processor",
+                "processor_ip": str(entry.data.get(CONF_PROCESSOR_IP, "unknown")),
+                "processor_port": str(entry.data.get(CONF_PORT, "unknown")),
+                "summary": _build_overview(entry.options),
             },
         )
 
@@ -1850,11 +1936,53 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
         )
         return self.async_show_form(step_id="edit_entity", data_schema=schema)
 
+    async def async_step_duplicate_entity(self, user_input=None):
+        """Clone an entity's full configuration with a fresh identity."""
+        self._load_options()
+        choices = {}
+        for key in ALL_ENTITY_OPTION_KEYS:
+            for item in self._options[key]:
+                choice_key = f"{key}|{item[CONF_ID]}"
+                choices[choice_key] = f"{_TYPE_LABELS[key]}: {item[CONF_NAME]}"
+
+        if not choices:
+            return self.async_abort(reason="no_entities")
+
+        if user_input is not None:
+            key, entity_id = user_input["entity"].split("|", 1)
+            source = next(
+                item for item in self._options[key] if item[CONF_ID] == entity_id
+            )
+            duplicate = copy.deepcopy(source)
+            duplicate[CONF_ID] = uuid.uuid4().hex
+            duplicate[CONF_NAME] = f"{source.get(CONF_NAME) or 'Unnamed'} copy"
+            return self._commit_options(
+                lambda options: options[key].append(duplicate)
+            )
+
+        schema = vol.Schema(
+            {
+                vol.Required("entity"): selector(
+                    {
+                        "select": {
+                            "options": [
+                                {"value": key, "label": label}
+                                for key, label in choices.items()
+                            ]
+                        }
+                    }
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="duplicate_entity", data_schema=schema
+        )
+
     async def async_step_edit_form(self, user_input=None):
         key, item = self._edit_key, self._edit_item
         if user_input is not None:
-            # The schema identifies optional fields that belong to this form;
-            # an omitted one can be cleared without deleting unrelated options.
+            # Restrict clearing to fields owned by this form; blank optional
+            # fields must not leave sentinels or erase unrelated stored data.
             form_fields = {
                 getattr(marker, "schema", marker)
                 for marker in _edit_schema(key, item, self._dev_field(item)).schema
@@ -1888,7 +2016,7 @@ class CrestronXsigOptionsFlow(config_entries.OptionsFlow):
                 else:
                     user_input.pop(CONF_PRESETS, None)
             updated = {**item, **user_input}  # keeps the stable CONF_ID
-            for field in form_fields.intersection(item):
+            for field in form_fields:
                 if field not in user_input or _is_blank(user_input[field]):
                     updated.pop(field, None)
             if user_input.get(CONF_ENTITY_CATEGORY) == ENTITY_CATEGORY_NONE:
