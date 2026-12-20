@@ -7,6 +7,8 @@ these will be called out explicitly.
 
 ## [Unreleased]
 
+## [0.6.0-beta.1] — 2026-12-20
+
 ### Security
 
 - Restrict `crestron_xsig.reload_connection` to administrators because it
@@ -22,6 +24,8 @@ these will be called out explicitly.
 - Treat zero sentinels as empty for optional joins and non-zero-only numeric
   settings, so clearing them no longer fails range validation or saves a zero
   join.
+- Avoid an HTML-like placeholder in the setup description so Hassfest accepts
+  the translations.
 
 ### Changed
 
@@ -31,7 +35,6 @@ these will be called out explicitly.
   is pressed.
 - Clarify that each processor needs a distinct listener port, even when its
   IP address differs from another processor.
-
 - Use Home Assistant's native climate temperature properties when supported,
   while retaining compatibility with Core 2026.10; convert displayed values,
   setpoints, limits and step between processor and HA units.
