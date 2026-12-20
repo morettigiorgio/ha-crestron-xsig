@@ -25,7 +25,9 @@ Minimum supported Home Assistant Core version: **2026.10.0**.
 Open **Settings → Marketplace** and add this GitHub repository if it is not
 yet available in the catalog. Install **Crestron XSIG**, then continue with
 **Add Integration** below. Installation from a custom repository link has been
-tested; updates through Marketplace have not yet been verified.
+tested. On 2026-12-20 the maintainer reports updating to `0.6.0-beta.1` through
+the Marketplace and confirming the integration worked on the definitive Home
+Assistant system. This result is user-reported, not independently observed.
 
 If a Crestron XSIG config entry exists but remains unloaded after installation,
 try **Settings → Developer Tools → Actions → Home Assistant Core Integration:

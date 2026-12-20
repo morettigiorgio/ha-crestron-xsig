@@ -7,7 +7,7 @@ these will be called out explicitly.
 
 ## [Unreleased]
 
-## [0.6.0-beta.1] — 2026-12-20
+## [0.6.0] — 2026-12-20
 
 ### Security
 
@@ -29,6 +29,9 @@ these will be called out explicitly.
 
 ### Changed
 
+- Promote the tested `0.6.0-beta.1` changes to the stable `0.6.0` release
+  after the maintainer confirmed the beta works on the definitive Home Assistant
+  system.
 - Replace the deprecated config-entry update listener with Home Assistant's
   `OptionsFlowWithReload` for automatic options reloads.
 - Label the join-overview button **OK** and return to the options menu when it
