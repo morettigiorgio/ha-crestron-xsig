@@ -25,7 +25,20 @@ Minimum supported Home Assistant Core version: **2026.10.0**.
 Open **Settings → Marketplace** and add this GitHub repository if it is not
 yet available in the catalog. Install **Crestron XSIG**, then continue with
 **Add Integration** below. Installation from a custom repository link has been
-tested; updates through Marketplace have not yet been verified.
+tested. On 2026-12-20 the maintainer reports updating to `0.6.0-beta.1` through
+the Marketplace and confirming the integration worked on the definitive Home
+Assistant system. This result is user-reported, not independently observed.
+
+If a Crestron XSIG config entry exists but remains unloaded after installation,
+try **Settings → Developer Tools → Actions → Home Assistant Core Integration:
+Reload config entry**, select that entry, and run the action. It reloads just
+that entry without restarting Home Assistant, requires administrator rights,
+and Core also sets up an entry that is currently not loaded. See the
+[official action documentation](https://www.home-assistant.io/actions/homeassistant.reload_config_entry/).
+On 2026-12-19, the maintainer reported using this action to recover an
+unloaded Marketplace-installed entry without restarting Core. Do not use this
+instead of a Home Assistant restart after a Marketplace code update;
+[Marketplace updates currently require one](https://www.home-assistant.io/blog/2026/11/04/release-202611/).
 
 ### Older Home Assistant versions
 
@@ -39,7 +52,8 @@ inside that directory. Restart Home Assistant after a manual install.
 
 1. Open **Settings → Devices & Services → Add Integration**, search for
    **Crestron XSIG**, and enter the processor's IPv4 address and the TCP port
-   Home Assistant will listen on.
+   Home Assistant will listen on. Optionally give the processor a friendly
+   name; it appears in Home Assistant and identifies that hub in its overview.
 2. Configure the Crestron TCP/IP client to connect to Home Assistant's own
    IP address on that port. Connect the client to an XSIG (Intersystem
    Communication) symbol and wire the signals to the appropriate joins.
@@ -53,9 +67,13 @@ before processing any data. This prevents other network devices from receiving
 exposed states, triggering configured actions, or injecting join events.
 
 Each processor needs its own integration entry, processor IP address, and
-unique listener port. Existing entries created before this restriction must be
-opened with **Reconfigure** and given the processor's IPv4 address before they
-can connect. If Docker, NAT, or another TCP proxy rewrites the source address,
+unique listener port. The listener binds to all Home Assistant interfaces, so
+its port must be unique even when two processors have different IP addresses.
+Give each entry a distinct friendly name to recognize it in Home Assistant;
+the join overview is scoped to that one entry. Existing
+entries created before this restriction must be opened with **Reconfigure**
+and given the processor's IPv4 address before they can connect. If Docker, NAT,
+or another TCP proxy rewrites the source address,
 Home Assistant may see the gateway/proxy IP instead of the Crestron IP; use a
 network path that preserves the processor's source address rather than allowing
 a shared gateway address.
@@ -71,12 +89,21 @@ processor device, custom child devices, or other Home Assistant devices.
 
 The Configure menu also supports:
 
-- **Overview of configured joins:** inspect a sorted inventory of configured entities, joins, exposes and actions. For a downloadable JSON snapshot, use **Download diagnostics** in the integration entry menu; review the file before sharing because it contains configured templates and scripts.
+- **Overview of configured joins:** inspect the sorted inventory for the
+  selected processor only—not all configured hubs. It identifies the config
+  entry by its Home Assistant name and processor IP/port; **OK** returns to the
+  Configure menu. For a downloadable
+  JSON snapshot, use **Download diagnostics** in the integration entry menu;
+  review the file before sharing because it contains configured templates and
+  scripts.
 - **Expose (Home Assistant → Crestron):** send an existing entity's
   state or a template result to a typed XSIG join (`dN`, `aN` or `sN`).
 - **Action (Crestron → Home Assistant):** run a Home Assistant action
   sequence when a configured join is received; the action can use
   `{{ value }}`.
+- **Duplicate an entity:** create a copy with the same settings and joins, a
+  fresh entity identity, and ` copy` appended to its name. Edit the copy to
+  change its joins or settings as needed.
 - **Import legacy YAML:** imports `to_joins` and `from_joins` from an older
   `crestron.yaml` as exposes and actions. The import flow has been tested
   successfully. Paste the complete file contents into the multiline field,
@@ -99,7 +126,7 @@ join direction, wiring advice, and Home Assistant/SIMPL examples. Start at
 | `crestron_xsig.set_digital` | Write a digital join (1–4096); select `entry_id` when multiple processors are configured. |
 | `crestron_xsig.set_analog` | Write an analog join (1–1024), value 0–65535; select `entry_id` when multiple processors are configured. |
 | `crestron_xsig.set_serial` | Write a serial join (1–1024), up to 252 encoded bytes; select `entry_id` when multiple processors are configured. |
-| `crestron_xsig.reload_connection` | Reload the selected config entry, or all entries if no entry is selected. |
+| `crestron_xsig.reload_connection` | **Administrators only.** Briefly reload the selected config entry, or all entries if no entry is selected; the Crestron processor must reconnect. |
 
 Digital, analog and serial joins have separate number ranges. Refer to
 the wiring guide for signal direction and entity-specific scaling.
@@ -111,7 +138,10 @@ the wiring guide for signal direction and entity-specific scaling.
   (explicit muted/unmuted ON/OFF).
 - Climate Add/Edit lets you set the processor temperature unit to **Home
   Assistant**, **Celsius**, or **Fahrenheit**. Choose the unit actually used by
-  the Crestron program; Home Assistant values are converted accordingly.
+  the Crestron program. The integration converts climate readings and setpoint
+  commands between the processor unit and Home Assistant's system unit.
+  Configured minimum/maximum temperatures and step are entered in Home
+  Assistant's current temperature unit/scale.
 - Multiple configured entries (each with its own listener) are supported;
   multiple Crestron clients on one listener are not. Use one client per
   listener.

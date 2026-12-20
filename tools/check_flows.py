@@ -1,9 +1,9 @@
-"""Dev-only sanity check for the config/options flow schemas.
+"""Dev-only sanity checks for config/options flows and selected entity behavior.
 
 Builds every form schema the flows can show and verifies that each one is
 serializable with ``probatio.to_field_list`` (what HA 2026 uses to send the
-schema to the frontend). Catches both Python errors in schema builders and
-non-serializable validators (bare ``cv.*`` functions, etc.).
+schema to the frontend). It also checks selected entity behavior, including
+climate temperature conversion, without requiring a running Home Assistant.
 
 Runs outside Home Assistant: the ``homeassistant`` modules are stubbed and
 ``voluptuous`` is aliased to ``probatio``, mirroring the HA 2026 runtime.
@@ -102,6 +102,50 @@ cover_mod.CoverEntityFeature = enum.IntFlag(
 )
 cover_mod.CoverEntity = type("CoverEntity", (), {})
 
+climate_mod = _make_module("homeassistant.components.climate")
+components.climate = climate_mod
+climate_mod.ClimateEntity = type(
+    "ClimateEntity",
+    (),
+    {"native_current_temperature": property(lambda _self: None)},
+)
+climate_mod.ClimateEntityFeature = enum.IntFlag(
+    "ClimateEntityFeature",
+    {
+        "TARGET_TEMPERATURE": 1,
+        "TARGET_TEMPERATURE_RANGE": 2,
+        "FAN_MODE": 4,
+        "PRESET_MODE": 8,
+        "TARGET_HUMIDITY": 16,
+        "TURN_ON": 32,
+        "TURN_OFF": 64,
+    },
+)
+climate_mod.HVACAction = enum.Enum(
+    "HVACAction",
+    {"HEATING": "heating", "COOLING": "cooling", "FAN": "fan", "IDLE": "idle"},
+)
+climate_mod.HVACMode = enum.Enum(
+    "HVACMode",
+    {
+        "HEAT_COOL": "heat_cool",
+        "HEAT": "heat",
+        "COOL": "cool",
+        "FAN_ONLY": "fan_only",
+        "DRY": "dry",
+        "OFF": "off",
+    },
+)
+climate_const_mod = _make_module("homeassistant.components.climate.const")
+climate_mod.const = climate_const_mod
+climate_const_mod.FAN_AUTO = "auto"
+climate_const_mod.FAN_ON = "on"
+ha_const_mod = _make_module("homeassistant.const")
+ha.const = ha_const_mod
+ha_const_mod.UnitOfTemperature = type(
+    "UnitOfTemperature", (), {"CELSIUS": "°C", "FAHRENHEIT": "°F"}
+)
+
 # entity/config flows look up existing devices in the device registry.
 device_registry_mod = _make_module("homeassistant.helpers.device_registry")
 
@@ -152,6 +196,10 @@ class OptionsFlow:
     pass
 
 
+class OptionsFlowWithReload(OptionsFlow):
+    pass
+
+
 class ConfigEntry:
     def __init__(self, options: dict | None = None) -> None:
         self.entry_id = "test"
@@ -180,6 +228,7 @@ class FlowResult(dict):
 
 config_entries.ConfigFlow = ConfigFlow
 config_entries.OptionsFlow = OptionsFlow
+config_entries.OptionsFlowWithReload = OptionsFlowWithReload
 config_entries.ConfigEntry = ConfigEntry
 config_entries.FlowResult = FlowResult
 
@@ -218,6 +267,7 @@ entity_helpers.DeviceInfo = StubDeviceInfo
 crestron_entity = importlib.import_module("crestron_xsig.entity")
 light_platform = importlib.import_module("crestron_xsig.light")
 cover_platform = importlib.import_module("crestron_xsig.cover")
+climate_platform = importlib.import_module("crestron_xsig.climate")
 
 
 # Mimics homeassistant.helpers.config_validation.custom_serializer for the
@@ -343,6 +393,75 @@ def collect() -> list:
     schemas.extend(("async_step_user()", s) for s in cfg_view.schemas)
 
     return schemas
+
+
+def test_processor_names() -> None:
+    """Optional processor labels and supported reload flow persist correctly."""
+    assert issubclass(
+        config_flow.CrestronXsigOptionsFlow, config_entries.OptionsFlowWithReload
+    )
+    assert config_flow._processor_entry_title("Living Room", 49200) == (
+        "Living Room (49200)"
+    )
+    legacy_entry = ConfigEntry()
+    legacy_entry.title = "Crestron (49200)"
+    legacy_entry.data = {const.CONF_PORT: 49200}
+    assert config_flow._processor_name_for_entry(legacy_entry) == ""
+
+    setup_flow = config_flow.CrestronXsigConfigFlow()
+    unique_ids = []
+
+    async def set_unique_id(unique_id):
+        unique_ids.append(unique_id)
+
+    setup_flow.async_set_unique_id = set_unique_id
+    setup_flow._abort_if_unique_id_configured = lambda: None
+    setup_flow.async_create_entry = lambda title, data: {"title": title, "data": data}
+    setup_flow.async_show_form = lambda **kwargs: kwargs
+    setup_form = asyncio.run(setup_flow.async_step_user())
+    setup_fields = {
+        getattr(key, "schema", key)
+        for key in setup_form["data_schema"].schema
+    }
+    assert const.CONF_PROCESSOR_NAME in setup_fields
+    created = asyncio.run(
+        setup_flow.async_step_user(
+            {
+                const.CONF_PROCESSOR_NAME: "Living Room",
+                const.CONF_PROCESSOR_IP: "192.0.2.44",
+                const.CONF_PORT: 49200,
+            }
+        )
+    )
+    assert created["title"] == "Living Room (49200)"
+    assert created["data"][const.CONF_PROCESSOR_NAME] == "Living Room"
+    assert unique_ids == [f"{const.DOMAIN}_49200"]
+
+    entry = ConfigEntry()
+    entry.title = "Crestron (49200)"
+    entry.data = {
+        const.CONF_PROCESSOR_IP: "192.0.2.44",
+        const.CONF_PORT: 49200,
+    }
+    reconfigure_flow = config_flow.CrestronXsigConfigFlow()
+    reconfigure_flow._get_reconfigure_entry = lambda: entry
+    reconfigure_flow.async_show_form = lambda **kwargs: kwargs
+    reconfigure_flow.async_update_reload_and_abort = lambda _entry, **kwargs: kwargs
+    form = asyncio.run(reconfigure_flow.async_step_reconfigure())
+    fields = {getattr(key, "schema", key) for key in form["data_schema"].schema}
+    assert const.CONF_PROCESSOR_NAME in fields
+    updated = asyncio.run(
+        reconfigure_flow.async_step_reconfigure(
+            {
+                const.CONF_PROCESSOR_NAME: "Living Room",
+                const.CONF_PROCESSOR_IP: "192.0.2.44",
+                const.CONF_PORT: 49201,
+            }
+        )
+    )
+    assert updated["title"] == "Living Room (49201)"
+    assert updated["data"][const.CONF_PROCESSOR_NAME] == "Living Room"
+    assert updated["data"][const.CONF_PORT] == 49201
 
 
 def test_processor_ip_validation() -> None:
@@ -633,6 +752,198 @@ def test_rgb_lights() -> None:
     asyncio.run(check_runtime())
 
 
+def test_optional_zero_fields() -> None:
+    """Optional zero sentinels clear joins and non-zero-only numeric values."""
+    light_input = {
+        const.CONF_BRIGHTNESS_JOIN: 1,
+        const.CONF_RED_JOIN: 0,
+        const.CONF_GREEN_JOIN: "0",
+        const.CONF_BLUE_JOIN: None,
+    }
+    assert config_flow._validate_entity_form(const.OPT_LIGHTS, light_input) is None
+    assert all(
+        light_input[field] is None
+        for field in (const.CONF_RED_JOIN, const.CONF_GREEN_JOIN, const.CONF_BLUE_JOIN)
+    )
+
+    cover_input = {
+        const.CONF_POS_JOIN: 0,
+        const.CONF_OPEN_JOIN: 0,
+        const.CONF_CLOSE_JOIN: None,
+    }
+    assert config_flow._validate_entity_form(const.OPT_COVERS, cover_input) is None
+    assert cover_input[const.CONF_POS_JOIN] is None
+    assert cover_input[const.CONF_OPEN_JOIN] is None
+
+    climate_input = {
+        const.CONF_REG_TEMP_JOIN: 1,
+        const.CONF_HEAT_SP_JOIN: 0,
+        const.CONF_MODE_HEAT_JOIN: 0,
+        const.CONF_HUMIDITY_JOIN: 0,
+        const.CONF_TEMP_DIVISOR: 0,
+        const.CONF_HUMIDITY_DIVISOR: 0,
+        const.CONF_TEMP_STEP: 0,
+    }
+    assert config_flow._validate_entity_form(const.OPT_CLIMATES, climate_input) is None
+    for field in (
+        const.CONF_HEAT_SP_JOIN,
+        const.CONF_MODE_HEAT_JOIN,
+        const.CONF_HUMIDITY_JOIN,
+        const.CONF_TEMP_DIVISOR,
+        const.CONF_HUMIDITY_DIVISOR,
+        const.CONF_TEMP_STEP,
+    ):
+        assert climate_input[field] is None
+
+    sensor_input = {const.CONF_VALUE_JOIN: 2, const.CONF_DIVISOR: 0}
+    assert config_flow._validate_entity_form(const.OPT_SENSORS, sensor_input) is None
+    assert sensor_input[const.CONF_DIVISOR] is None
+
+    number_input = {
+        const.CONF_VALUE_JOIN: 3,
+        const.CONF_MIN_VALUE: 0,
+        const.CONF_MAX_VALUE: 0,
+        const.CONF_STEP: 0,
+    }
+    assert config_flow._validate_entity_form(const.OPT_NUMBERS, number_input) is None
+    assert number_input[const.CONF_MAX_VALUE] is None
+    assert number_input[const.CONF_STEP] is None
+
+    assert config_flow._validate_entity_form(
+        const.OPT_LIGHTS,
+        {
+            const.CONF_BRIGHTNESS_JOIN: 0,
+            const.CONF_RED_JOIN: None,
+            const.CONF_GREEN_JOIN: None,
+            const.CONF_BLUE_JOIN: None,
+        },
+    ) == "join_out_of_range"
+    assert config_flow._validate_entity_form(
+        const.OPT_CLIMATES, {const.CONF_REG_TEMP_JOIN: 0}
+    ) == "join_out_of_range"
+
+    number = {
+        const.CONF_ID: "range-number",
+        const.CONF_NAME: "Range",
+        const.CONF_VALUE_JOIN: 8,
+        const.CONF_MIN_VALUE: 10,
+        const.CONF_MAX_VALUE: 200,
+        const.CONF_STEP: 5,
+    }
+    number_flow = config_flow.CrestronXsigOptionsFlow(
+        ConfigEntry({const.OPT_NUMBERS: [number]})
+    )
+    number_flow._edit_key, number_flow._edit_item = const.OPT_NUMBERS, number
+    number_flow._dev_field = lambda _item=None: {}
+    number_flow.async_create_entry = lambda title="", data=None: {"data": data}
+    number_result = asyncio.run(
+        number_flow.async_step_edit_form(
+            {
+                const.CONF_NAME: "Range",
+                const.CONF_VALUE_JOIN: 8,
+                const.CONF_MIN_VALUE: 0,
+                const.CONF_MAX_VALUE: 0,
+                const.CONF_STEP: 0,
+            }
+        )
+    )
+    number_edited = number_result["data"][const.OPT_NUMBERS][0]
+    assert number_edited[const.CONF_MIN_VALUE] == 0
+    assert const.CONF_MAX_VALUE not in number_edited
+    assert const.CONF_STEP not in number_edited
+
+    light_flow = config_flow.CrestronXsigOptionsFlow(ConfigEntry({}))
+    light_flow._dev_field = lambda _item=None: {}
+    light_flow.async_create_entry = lambda title="", data=None: {"data": data}
+    light_result = asyncio.run(
+        light_flow.async_step_add_light(
+            {
+                const.CONF_NAME: "Zero brightness",
+                const.CONF_BRIGHTNESS_JOIN: 10,
+                const.CONF_BRIGHTNESS_DEFAULT: 0,
+            }
+        )
+    )
+    assert (
+        light_result["data"][const.OPT_LIGHTS][0][const.CONF_BRIGHTNESS_DEFAULT]
+        == 0
+    )
+
+    for name, join, min_temp, max_temp in (
+        ("Zero minimum", 11, 0, 20),
+        ("Zero maximum", 12, -20, 0),
+    ):
+        climate_flow = config_flow.CrestronXsigOptionsFlow(ConfigEntry({}))
+        climate_flow._dev_field = lambda _item=None: {}
+        climate_flow.async_create_entry = lambda title="", data=None: {"data": data}
+        climate_result = asyncio.run(
+            climate_flow.async_step_add_climate(
+                {
+                    const.CONF_NAME: name,
+                    const.CONF_REG_TEMP_JOIN: join,
+                    const.CONF_MIN_TEMP: min_temp,
+                    const.CONF_MAX_TEMP: max_temp,
+                    const.CONF_TEMP_UNIT: "C",
+                }
+            )
+        )
+        climate_item = climate_result["data"][const.OPT_CLIMATES][0]
+        assert climate_item[const.CONF_MIN_TEMP] == min_temp
+        assert climate_item[const.CONF_MAX_TEMP] == max_temp
+
+    sensor = {
+        const.CONF_ID: "sensor-divisor",
+        const.CONF_NAME: "Scaled sensor",
+        const.CONF_VALUE_JOIN: 9,
+        const.CONF_DIVISOR: 10,
+    }
+    sensor_flow = config_flow.CrestronXsigOptionsFlow(
+        ConfigEntry({const.OPT_SENSORS: [sensor]})
+    )
+    sensor_flow._edit_key, sensor_flow._edit_item = const.OPT_SENSORS, sensor
+    sensor_flow._dev_field = lambda _item=None: {}
+    sensor_flow.async_create_entry = lambda title="", data=None: {"data": data}
+    sensor_result = asyncio.run(
+        sensor_flow.async_step_edit_form(
+            {
+                const.CONF_NAME: "Scaled sensor",
+                const.CONF_VALUE_JOIN: 9,
+                const.CONF_DIVISOR: 0,
+            }
+        )
+    )
+    assert const.CONF_DIVISOR not in sensor_result["data"][const.OPT_SENSORS][0]
+
+    source = {
+        const.CONF_ID: "edit-light",
+        const.CONF_NAME: "RGB lamp",
+        const.CONF_BRIGHTNESS_JOIN: 1,
+        const.CONF_RED_JOIN: 5,
+    }
+    flow = config_flow.CrestronXsigOptionsFlow(
+        ConfigEntry({const.OPT_LIGHTS: [source]})
+    )
+    flow._edit_key, flow._edit_item = const.OPT_LIGHTS, source
+    flow._dev_field = lambda _item=None: {}
+    flow.async_create_entry = lambda title="", data=None: {"data": data}
+    result = asyncio.run(
+        flow.async_step_edit_form(
+            {
+                const.CONF_NAME: "RGB lamp",
+                const.CONF_BRIGHTNESS_JOIN: 1,
+                const.CONF_RED_JOIN: 0,
+                const.CONF_GREEN_JOIN: 0,
+                const.CONF_BLUE_JOIN: 0,
+            }
+        )
+    )
+    edited = result["data"][const.OPT_LIGHTS][0]
+    assert all(
+        field not in edited
+        for field in (const.CONF_RED_JOIN, const.CONF_GREEN_JOIN, const.CONF_BLUE_JOIN)
+    )
+
+
 def test_cover_position_scales() -> None:
     """Cover joins can use either native percent or the legacy 16-bit range."""
     class FakeHub:
@@ -852,6 +1163,250 @@ def test_climate_temp_unit_and_media_mute_mode() -> None:
     asyncio.run(check_forms_and_saves())
 
 
+def test_climate_native_temperature_units() -> None:
+    """Read and write processor-native temperatures across HA unit systems."""
+    class FakeHub:
+        def __init__(self, values):
+            self.values = values
+            self.sent = []
+
+        def get_analog(self, join):
+            return self.values[join]
+
+        def set_analog(self, join, value):
+            self.sent.append((join, value))
+            return True
+
+        def update_analog(self, join, value):
+            self.values[join] = value
+
+    unit = ha_const_mod.UnitOfTemperature
+    range_hub = FakeHub({1: 205, 2: 210, 3: 240})
+    range_thermostat = climate_platform.CrestronThermostat(
+        range_hub,
+        "entry",
+        {
+            const.CONF_ID: "range",
+            const.CONF_NAME: "Range",
+            const.CONF_REG_TEMP_JOIN: 1,
+            const.CONF_HEAT_SP_JOIN: 2,
+            const.CONF_COOL_SP_JOIN: 3,
+            const.CONF_TEMP_UNIT: "C",
+            const.CONF_TEMP_DIVISOR: 10,
+            const.CONF_MIN_TEMP: 50,
+            const.CONF_MAX_TEMP: 90,
+            const.CONF_TEMP_STEP: 1,
+            const.CONF_HUMIDITY_DIVISOR: 1,
+        },
+        unit.FAHRENHEIT,
+    )
+    range_thermostat.async_write_ha_state = lambda: None
+    assert range_thermostat._attr_native_temperature_unit == unit.CELSIUS
+    assert range_thermostat.native_current_temperature == 20.5
+    assert range_thermostat.native_target_temperature_low == 21
+    assert range_thermostat.native_target_temperature_high == 24
+    assert range_thermostat._attr_min_temp == 10
+    assert abs(range_thermostat._attr_max_temp - 32.2222222222) < 1e-8
+    assert abs(range_thermostat._attr_target_temperature_step - 5 / 9) < 1e-8
+    assert all(
+        name in vars(climate_platform.CrestronThermostat)
+        for name in (
+            "native_current_temperature",
+            "native_target_temperature",
+            "native_target_temperature_high",
+            "native_target_temperature_low",
+        )
+    )
+    asyncio.run(
+        range_thermostat.async_set_temperature(
+            target_temp_low=21.5, target_temp_high=24.5
+        )
+    )
+    assert range_hub.sent == [(2, 215), (3, 245)]
+
+    single_hub = FakeHub({1: 681, 2: 720})
+    single_thermostat = climate_platform.CrestronThermostat(
+        single_hub,
+        "entry",
+        {
+            const.CONF_ID: "single",
+            const.CONF_NAME: "Single",
+            const.CONF_REG_TEMP_JOIN: 1,
+            const.CONF_HEAT_SP_JOIN: 2,
+            const.CONF_TEMP_UNIT: "F",
+            const.CONF_TEMP_DIVISOR: 10,
+            const.CONF_MIN_TEMP: 10,
+            const.CONF_MAX_TEMP: 30,
+            const.CONF_TEMP_STEP: 0.5,
+            const.CONF_HUMIDITY_DIVISOR: 1,
+        },
+        unit.CELSIUS,
+    )
+    single_thermostat.async_write_ha_state = lambda: None
+    assert single_thermostat._attr_native_temperature_unit == unit.FAHRENHEIT
+    assert single_thermostat.native_current_temperature == 68.1
+    assert single_thermostat.native_target_temperature == 72
+    assert abs(single_thermostat._attr_min_temp - 50) < 1e-8
+    assert abs(single_thermostat._attr_max_temp - 86) < 1e-8
+    assert abs(single_thermostat._attr_target_temperature_step - 0.9) < 1e-8
+    asyncio.run(single_thermostat.async_set_temperature(temperature=71.5))
+    assert single_hub.sent == [(2, 715)]
+
+
+def test_climate_legacy_temperature_compatibility() -> None:
+    """Home Assistant 2026.10 keeps its legacy climate API and conversions."""
+    global climate_platform
+
+    current_climate_entity = climate_mod.ClimateEntity
+    sys.modules.pop("crestron_xsig.climate", None)
+    climate_mod.ClimateEntity = type("LegacyClimateEntity", (), {})
+    try:
+        legacy_climate = importlib.import_module("crestron_xsig.climate")
+
+        class FakeHub:
+            def __init__(self):
+                self.values = {1: 205, 2: 210, 3: 240}
+                self.sent = []
+
+            def get_analog(self, join):
+                return self.values[join]
+
+            def set_analog(self, join, value):
+                self.sent.append((join, value))
+                return True
+
+            def update_analog(self, join, value):
+                self.values[join] = value
+
+        unit = ha_const_mod.UnitOfTemperature
+        hub = FakeHub()
+        thermostat = legacy_climate.CrestronThermostat(
+            hub,
+            "entry",
+            {
+                const.CONF_ID: "legacy",
+                const.CONF_NAME: "Legacy",
+                const.CONF_REG_TEMP_JOIN: 1,
+                const.CONF_HEAT_SP_JOIN: 2,
+                const.CONF_COOL_SP_JOIN: 3,
+                const.CONF_TEMP_UNIT: "C",
+                const.CONF_TEMP_DIVISOR: 10,
+                const.CONF_HUMIDITY_DIVISOR: 1,
+                const.CONF_MIN_TEMP: 50,
+                const.CONF_MAX_TEMP: 90,
+                const.CONF_TEMP_STEP: 1,
+            },
+            unit.FAHRENHEIT,
+        )
+        assert thermostat._attr_temperature_unit == unit.FAHRENHEIT
+        assert thermostat.current_temperature == 68.9
+        assert thermostat.target_temperature_low == 69.8
+        assert thermostat.target_temperature_high == 75.2
+        assert thermostat._attr_min_temp == 50
+        assert thermostat._attr_max_temp == 90
+        assert thermostat._attr_target_temperature_step == 1
+        assert not hasattr(thermostat, "native_current_temperature")
+        thermostat.async_write_ha_state = lambda: None
+        asyncio.run(
+            thermostat.async_set_temperature(
+                target_temp_low=70, target_temp_high=75
+            )
+        )
+        assert hub.sent == [(2, 211), (3, 239)]
+    finally:
+        sys.modules.pop("crestron_xsig.climate", None)
+        climate_mod.ClimateEntity = current_climate_entity
+        climate_platform = importlib.import_module("crestron_xsig.climate")
+
+
+def test_duplicate_entity() -> None:
+    """Clone entity settings and joins while assigning a fresh ID and name."""
+    source = {
+        const.CONF_ID: "source-id",
+        const.CONF_NAME: "Office light",
+        const.CONF_SWITCH_JOIN: 14,
+        const.CONF_ENTITY_CATEGORY: const.ENTITY_CATEGORY_CONFIG,
+        const.CONF_DEVICE: "custom:room",
+    }
+    entry = ConfigEntry(
+        {
+            const.OPT_SWITCHES: [source],
+            const.OPT_ACTIONS: [
+                {const.CONF_ID: "action-id", const.CONF_NAME: "Action"}
+            ],
+        }
+    )
+    flow = config_flow.CrestronXsigOptionsFlow(entry)
+    flow.async_show_form = lambda **kwargs: kwargs
+    flow.async_create_entry = lambda title="", data=None: {
+        "type": "create_entry",
+        "data": data,
+    }
+
+    form = asyncio.run(flow.async_step_duplicate_entity())
+    marker = next(
+        key
+        for key in form["data_schema"].schema
+        if getattr(key, "schema", key) == "entity"
+    )
+    selector_schema = form["data_schema"].schema[marker]
+    options = selector_schema.config["select"]["options"]
+    assert options == [{"value": "switches|source-id", "label": "Switch: Office light"}]
+
+    result = asyncio.run(
+        flow.async_step_duplicate_entity({"entity": "switches|source-id"})
+    )
+    copies = result["data"][const.OPT_SWITCHES]
+    assert len(copies) == 2
+    duplicate = copies[1]
+    assert duplicate[const.CONF_NAME] == "Office light copy"
+    assert duplicate[const.CONF_ID] != source[const.CONF_ID]
+    duplicate_settings = {
+        key: value
+        for key, value in duplicate.items()
+        if key not in (const.CONF_ID, const.CONF_NAME)
+    }
+    source_settings = {
+        key: value
+        for key, value in source.items()
+        if key not in (const.CONF_ID, const.CONF_NAME)
+    }
+    assert duplicate_settings == source_settings
+    assert copies[0] == source
+
+
+def test_overview_identifies_current_processor() -> None:
+    """The options overview identifies only its own processor entry."""
+    entry = ConfigEntry(
+        {
+            const.OPT_SENSORS: [
+                {
+                    const.CONF_ID: "sensor-id",
+                    const.CONF_NAME: "Room temperature",
+                    const.CONF_VALUE_JOIN: 12,
+                }
+            ]
+        }
+    )
+    entry.title = "Living Room (49200)"
+    entry.data = {
+        const.CONF_PROCESSOR_NAME: "Living Room",
+        const.CONF_PROCESSOR_IP: "192.0.2.44",
+        const.CONF_PORT: 49200,
+    }
+    flow = config_flow.CrestronXsigOptionsFlow(entry)
+    flow.async_show_form = lambda **kwargs: kwargs
+    flow.async_show_menu = lambda **kwargs: kwargs
+    result = asyncio.run(flow.async_step_overview())
+    placeholders = result["description_placeholders"]
+    assert placeholders["processor_name"] == "Living Room (49200)"
+    assert placeholders["processor_ip"] == "192.0.2.44"
+    assert placeholders["processor_port"] == "49200"
+    assert "Room temperature" in placeholders["summary"]
+    closed = asyncio.run(flow.async_step_overview({}))
+    assert closed["step_id"] == "init"
+
+
 def main() -> int:
     failures = 0
     for label, schema in collect():
@@ -870,6 +1425,12 @@ def main() -> int:
         failures += 1
         print(f"FAIL   processor IP checks: {type(err).__name__}: {err}")
     try:
+        test_processor_names()
+        print("ok     optional processor names in setup and reconfiguration")
+    except Exception as err:  # noqa: BLE001
+        failures += 1
+        print(f"FAIL   processor name checks: {type(err).__name__}: {err}")
+    try:
         test_entity_categories()
         print("ok     entity category defaults, add/edit, and reset")
     except Exception as err:  # noqa: BLE001
@@ -882,6 +1443,12 @@ def main() -> int:
         failures += 1
         print(f"FAIL   RGB light checks: {type(err).__name__}: {err}")
     try:
+        test_optional_zero_fields()
+        print("ok     optional-zero clearing across joins, divisors, and number ranges")
+    except Exception as err:  # noqa: BLE001
+        failures += 1
+        print(f"FAIL   optional zero checks: {type(err).__name__}: {err}")
+    try:
         test_cover_position_scales()
         print("ok     cover position scales, forms, and persistence")
     except Exception as err:  # noqa: BLE001
@@ -893,8 +1460,36 @@ def main() -> int:
     except Exception as err:  # noqa: BLE001
         failures += 1
         print(f"FAIL   climate/mute mode checks: {type(err).__name__}: {err}")
+    try:
+        test_climate_native_temperature_units()
+        print("ok     climate native temperatures, conversions, and setpoints")
+    except Exception as err:  # noqa: BLE001
+        failures += 1
+        print(f"FAIL   climate native temperature checks: {type(err).__name__}: {err}")
+    try:
+        test_climate_legacy_temperature_compatibility()
+        print("ok     climate legacy API compatibility and conversions")
+    except Exception as err:  # noqa: BLE001
+        failures += 1
+        print(f"FAIL   legacy climate checks: {type(err).__name__}: {err}")
+    try:
+        test_duplicate_entity()
+        print("ok     entity duplication preserves settings with a new name and ID")
+    except Exception as err:  # noqa: BLE001
+        failures += 1
+        print(f"FAIL   duplicate entity checks: {type(err).__name__}: {err}")
+    try:
+        test_overview_identifies_current_processor()
+        print("ok     overview identifies its processor and endpoint; OK returns to menu")
+    except Exception as err:  # noqa: BLE001
+        failures += 1
+        print(f"FAIL   overview identity checks: {type(err).__name__}: {err}")
     print()
-    print("FAILED" if failures else "all schemas and entity-category/RGB/cover/climate/mute checks pass")
+    print(
+        "FAILED"
+        if failures
+        else "all schema, climate, overview, and entity checks pass"
+    )
     return 1 if failures else 0
 
 

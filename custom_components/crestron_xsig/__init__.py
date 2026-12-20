@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers.service import async_register_admin_service
 
 from .const import (
     CONF_ENTRY_ID,
@@ -201,8 +202,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass, hub.listen(entry.data[CONF_PORT]), "crestron_xsig_listen"
     )
 
-    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
-
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     _async_register_services(hass)
@@ -229,11 +228,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data.pop(DOMAIN)
 
     return unload_ok
-
-
-async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when its options (entity list) change."""
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def _async_fire_join_event(
@@ -319,7 +313,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_SET_DIGITAL, async_set_digital, schema=SET_DIGITAL_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SET_ANALOG, async_set_analog, schema=SET_ANALOG_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SET_SERIAL, async_set_serial, schema=SET_SERIAL_SCHEMA)
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_RELOAD_CONNECTION,
         async_reload_connection,
