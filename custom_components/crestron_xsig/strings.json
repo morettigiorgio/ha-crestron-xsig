@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to Crestron processor",
-        "description": "Home Assistant listens on this port and accepts XSIG connections only from the configured Crestron IPv4 source address. This is the processor's address, not Home Assistant's. Configure Crestron to connect to Home Assistant's own IP address on this port. Give each processor an optional friendly name to distinguish its config entry and overview; without one, the entry is named `Crestron (<port>)`.",
+        "description": "Home Assistant listens on this port and accepts XSIG connections only from the configured Crestron IPv4 source address. This is the processor's address, not Home Assistant's. Configure Crestron to connect to Home Assistant's own IP address on this port. Give each processor an optional friendly name to distinguish its config entry and overview; without one, the entry is named `Crestron (selected port)`.",
         "data": {
           "processor_name": "Processor / hub name (optional)",
           "processor_ip": "Crestron processor IPv4 address",
